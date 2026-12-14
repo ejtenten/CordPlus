@@ -5,6 +5,8 @@ using System.Threading;
 
 internal sealed partial class Phoenix
 {
+    internal string BackgroundFile { get { return Path.Combine(Data, "ImageBackground.cpb"); } }
+
     internal string Updater(Version version)
     {
         return Path.Combine(Data, "Update-" + Label(version) + ".exe");
@@ -99,12 +101,12 @@ internal sealed partial class Phoenix
             else
                 File.Delete(Removal);
         }
-        string ini = Path.Combine(Data, "settings.ini");
-        if (File.Exists(ini))
-        {
-            Regular(ini);
-            File.Delete(ini);
-        }
+        foreach (string path in new[] { Path.Combine(Data, "settings.ini"), BackgroundFile })
+            if (File.Exists(path))
+            {
+                Regular(path);
+                File.Delete(path);
+            }
         CleanUpdates(null);
         if (Directory.GetFileSystemEntries(Data).Length == 0)
             Directory.Delete(Data);

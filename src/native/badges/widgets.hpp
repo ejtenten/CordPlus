@@ -203,7 +203,7 @@ __declspec(noinline) static void* addMemberBadge(void* row, Word id) {
 }
 
 extern "C" Any* ProfileName(Any* out, Div* name, Word id) {
-    if (unsigned states = devices(id)) {
+    if (unsigned states = devices(id, Option::profiles)) {
         Div row;
         stack(&row, false, 0);
         DivStyle(&row)[Style::AlignItems] = Style::Center; // center the icon group on the name's line box

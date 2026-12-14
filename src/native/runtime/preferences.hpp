@@ -13,6 +13,7 @@ struct Preferences {
     WriteIni write;
     Word methods[6];
     unsigned frame, generation, prompt;
+    bool optionFailed;
     void* removing;
 };
 

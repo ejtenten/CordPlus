@@ -73,6 +73,13 @@ SETTINGS = {
     "NotificationsDone": 0xC7495AF,
     "ReplyContinue": 0x6E07C14,
     "ComposerTyping": 0xB844330,
+    "ChatWorkspace": 0x6A5A1B9,
+    "WorkspaceClient": 0xA0CFBC0,
+    "ComposerLocation": 0x144A3A60,
+    "ReadClient": 0xB721310,
+    "EndRead": 0x69B6E,
+    "FindChannel": 0xC525450,
+    "Relationship": 0xC661300,
     "WrapMemberName": 0xF4E2F0C,
     "AddBadge": 0xE3913A4,
     "PresenceContinue": 0xA60F53D,
@@ -86,6 +93,9 @@ SETTINGS = {
     "PushChild": 0x9D664C0,
     "DivStyle": 0x9E02830,
     "Background": 0x9A427C0,
+    "DrawQuads": 0xFB7B012,
+    "FlatQuads": 0xEDC5070,
+    "GeneralQuads": 0xEDC2BD0,
     "MakeStyle": 0x9E09EA0,
     "StyleBackground": 0x9A43740,
     "DivHover": 0x8701E40,
@@ -98,6 +108,9 @@ SETTINGS = {
     "Occlude": 0x9A68940,
     "ConfirmRow": 0x763BE91,
     "ConfirmModal": 0x4C3ECBB,
+    "MakeModal": 0x8C2DD40,
+    "ModalBody": 0x819495A,
+    "ModalFooter": 0x6F56426,
     "ModalAny": 0x9370380,
     "FooterLink": 0x644CF7B,
     "WaitProcess": 0x179BBD80,
@@ -113,6 +126,7 @@ SETTINGS = {
     "CloseObject": 0x179BB470,
     "Dialog": 0x179BC170,
     "Plugins": STATE + 16,
+    "Wallpaper": STATE + 1024,
     "Prefs": STATE + 2048,
     "SettingsLocation": 0x1163B018,
     "DivNew": 0x9DF0510,
@@ -197,6 +211,14 @@ WIDGETS = (
 def selected_widgets(addresses):
     """Select the catalog-dependent subset without mutating the shared tuple."""
     widgets = WIDGETS
+    if "PaintBackground" in addresses:
+        # GPUI regular and layered quad batches share the same vertex layout.
+        widgets += (
+            (0xEE1D7CD, "e840d8d500", "PaintBackground"),
+            (0xEE1E925, "e8e8c6d500", "PaintBackground"),
+            (0xEDCDB7B, "e8f074ffff", "BackgroundQuads"),
+            (0xEE1EC87, "e8e463faff", "BackgroundQuads"),
+        )
     if "MessageClock" in addresses:
         widgets += (
             (0x6D6CEBC, "e83fa81504", "MessageCalendar"),

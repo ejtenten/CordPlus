@@ -5,6 +5,8 @@ from unicorn.x86_const import (
     UC_X86_REG_RCX as C,
     UC_X86_REG_RDX as D,
     UC_X86_REG_R8 as R8,
+    UC_X86_REG_R9 as R9,
+    UC_X86_REG_RSI as SI,
     UC_X86_REG_RAX as A,
     UC_X86_REG_R13 as R13,
     UC_X86_REG_R14 as R14,
@@ -32,19 +34,83 @@ def verify_control(vm):
 
 
 def verify_composer(vm):
+    # Use the real Phoenix read guard and channel / relationship lookups.
+    vm.testing_composer = True
+    vm.cpu.mem_map(0x140000, 0x20000)
+    client, lock, channel, user = 0x140120, 0x141000, vm.user + 10, vm.user
+    vm.write(client, struct.pack("<Q", 0x140200))
+    vm.write(0x140200 + 0x7B0, struct.pack("<Q", lock - 16))
+    channels, relationships = lock + 0x3C60, lock + 0x10 + 0xABD8
+    entry, channel_table, friend_table = 0x151000, 0x152000, 0x153000
+    vm.write(channels + 8, struct.pack("<6Q", entry, 1, channel_table, 15, 0, 1))
+    vm.write(relationships, struct.pack("<4Q", friend_table, 15, 0, 1))
+    for table in (channel_table, friend_table):
+        vm.write(table, bytes([0] + [255] * 15))
+    vm.write(channel_table - 16, struct.pack("<Q", channel))
+    vm.write(friend_table - 128, struct.pack("<Q", user))
     for on in (0, 1, 0):
         vm.toggle(3, on)
-        for mention in [0, 1]:
-            vm.put(R14, 0x113000)
-            vm.write(vm.reg(R14) + 0x30, bytes([mention, 73]))
-            vm.invoke(0x6E07C0C, vm.base + vm.symbols["ReplyContinue"])
-            assert vm.reg(R13) & 255 == (mention and not on) and vm.reg(A) & 255 == 73
+        for mask in range(4):
+            vm.option("friends", mask & 1)
+            vm.option("strangers", mask >> 1)
+            for kind in (0, 1, 2, 3):
+                vm.write(friend_table - 5, bytes([kind]))
+                for mention in (0, 1):
+                    vm.put(SI, 0x140000)
+                    vm.put(R14, 0x113000)
+                    vm.write(vm.reg(R14) + 0x20, struct.pack("<QQBB", user + 1, user, mention, 73))
+                    vm.invoke(0x6E07C0C, vm.base + vm.symbols["ReplyContinue"], 0x10FE00)
+                    hide = on and mask & (1 if kind == 1 else 2)
+                    assert vm.reg(R13) & 255 == (mention and not hide) and vm.reg(A) & 255 == 73
+                    assert vm.word(lock) == 0
         vm.toggle(2, on)
-        for site in [0x6DF7F5E, 0xB84431D]:
-            vm.events.clear()
-            vm.invoke(site, vm.base + site + 5, 0x10FE00)
-            assert vm.events == ([] if on else ["typing"])
-    print("OK  composer, typing, presence parser, member, chat and DM icons, group exclusion")
+        for mask in range(8):
+            for bit, key in enumerate(("direct", "groups", "servers")):
+                vm.option(key, (mask >> bit) & 1)
+            for kind, bit in ((1, 1), (18, 1), (3, 2), (0, 4), (11, 4), (None, 0)):
+                vm.write(entry + 0xBC, struct.pack("<H", kind or 0))
+                args = (client, 99, channel + (kind is None), 0x111000)
+                for site in (0x6DF7F5E, 0xB84431D):
+                    vm.events.clear()
+                    for reg, value in zip((C, D, R8, R9), args):
+                        vm.put(reg, value)
+                    vm.write(0x10FE20, struct.pack("<QQ", 16, 1))
+                    vm.invoke(site, vm.base + site + 5, 0x10FE00)
+                    hide = on and (mask == 7 or mask & bit)
+                    assert vm.events == ([] if hide else [args]), (on, mask, kind, site)
+                    assert vm.word(lock) == 0 and vm.word(0x10FE20) == 16 and vm.word(0x10FE28) == 1
+    vm.testing_composer = False
+    print("OK  all eight typing filters on both composer paths, four reply filters and native defaults")
+
+
+def verify_background(vm):
+    badges = vm.base + vm.symbols["Badges"]
+    gpu = vm.base + vm.symbols["Wallpaper"]
+    view, frame = 0x11C000, 0x11D000
+    vm.write(view, bytes(80))
+    vm.write(badges, struct.pack("<Q", view))
+    vm.write(gpu, struct.pack("<Q", frame))
+    for on, width in ((0, 0), (1, 0), (1, 1280), (0, 1280)):
+        vm.write(frame, struct.pack("<QII", 2, width, 720))
+        vm.toggle(6, on)
+        assert vm.word(view + 72) == on << 32
+        expected = "GeneralQuads" if on and width else "FlatQuads"
+        for site in (0xEDCDB7B, 0xEE1EC87):
+            vm.put(C, 0x110000)
+            vm.put(D, 12)
+            vm.put(R8, 24)
+            vm.invoke(site, vm.base + vm.symbols[expected], 0x10FE00)
+            assert (vm.reg(C), vm.reg(D), vm.reg(R8)) == (0x110000, 12, 24)
+        for site in (0xEE1D7CD, 0xEE1E925):
+            vm.put(C, 0x110000)
+            vm.put(D, 4)
+            vm.put(R8, 3)
+            vm.put(R9, 0)
+            vm.invoke(site, vm.base + vm.symbols["DrawQuads"], 0x10FE00)
+            assert (vm.reg(C), vm.reg(D), vm.reg(R8), vm.reg(R9)) == (0x110000, 4, 3, 0)
+    vm.write(badges, bytes(8))
+    vm.write(gpu, bytes(8))
+    print("OK  ImageBackground switch, empty background and quad routing")
 
 
 def verify_features(image):
@@ -56,3 +122,4 @@ def verify_features(image):
     verify_message_logger(vm)
     verify_timestamps(vm)
     verify_zoom(vm)
+    verify_background(vm)

@@ -20,7 +20,7 @@ struct DirectItem {
 extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) {
     AddName(out, row, name);
     if (dm && dm->channelType == 1 && dm->hasRecipient == 1) {
-        addDeviceIcons(out, devices(dm->recipient), 16);
+        addDeviceIcons(out, devices(dm->recipient, Option::dmList), 16);
         addRowBadge(out, dm->recipient);
     }
     return out;
@@ -29,11 +29,11 @@ extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) 
 extern "C" void* MemberName(void* name, void* decoration, Word id) {
     // The horizontal row already contains the name and any guild tag.
     // Phoenix wraps it before adding it to the column above the status.
-    return WrapMemberName(addMemberBadge(addIndicators(name, id), id), decoration);
+    return WrapMemberName(addMemberBadge(addIndicators(name, id, Option::members), id), decoration);
 }
 
 extern "C" void* BeforeTime(void* row, void* time, Word id) {
     // The alternate header builds the same row inside its time wrapper.
     if (!row) row = NewTimeRow();
-    return AddTime(addIndicators(row, id), time);
+    return AddTime(addIndicators(row, id, Option::chat), time);
 }

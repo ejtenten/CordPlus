@@ -68,6 +68,7 @@ internal static class FileTests
             string ini = Path.Combine(client.Data, "settings.ini");
             string preferences = "[Plugins]\r\nSilentTyping=1\r\n";
             File.WriteAllText(ini, preferences);
+            File.WriteAllText(client.BackgroundFile, "local test background");
             DateTime old = DateTime.UtcNow.AddDays(-1);
             File.SetLastWriteTimeUtc(client.Client, old);
             client.Change(true, close, reinstall: true);
@@ -92,6 +93,7 @@ internal static class FileTests
             File.Copy(args[0], client.Original, true);
             client.Change(false, close);
             Check(!client.Installed() && !File.Exists(client.Original) && closes == 3, "byte-exact restore");
+            Check(File.ReadAllText(client.BackgroundFile) == "local test background", "background preserved");
             client.CleanRemoval();
             Check(!Directory.Exists(client.Data), "CordPlus files removed");
             Check(Phoenix.Hash(args[0]) == Settings.Original, "source installation intact");

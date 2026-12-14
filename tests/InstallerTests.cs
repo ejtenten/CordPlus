@@ -274,6 +274,7 @@ internal static class InstallerTests
     {
         BadgeTests.Run();
         CheckRestart();
+        BackgroundTests.Run();
         foreach (int size in new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 })
             Check(System.Linq.Enumerable.SequenceEqual(
                       IconPixels(@"build\CordPlus.ico", size), IconPixels(args[0], size)),

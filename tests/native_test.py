@@ -53,7 +53,7 @@ def verify_startup(vm):
 
 def verify_grid(vm):
     assert "switch" not in vm.observed
-    vm.check_layout([2, 2, 2])
+    vm.check_layout([2, 2, 2, 1])
     names = [
         b"MessageLogger",
         b"PlatformIndicators",
@@ -61,13 +61,14 @@ def verify_grid(vm):
         b"NoReplyMention",
         b"ImageZoom",
         b"BetterTimestamps",
+        b"ImageBackground",
     ]
     default, fav, custom = b"CordPlus Plugins", b"Favorites", b"Custom Plugins"
     soon, empty = b"Coming soon! ;p", b"No plugins found"
     assert vm.layout == [default, *names, custom, soon]
-    assert vm.observed["icons"][::2] == [
+    assert [icon for icon in vm.observed["icons"] if icon != b"icons/Settings.svg"][::2] == [
         b"icons/" + x + b".svg"
-        for x in [b"Chat", b"LaptopPhone", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock"]
+        for x in [b"Chat", b"LaptopPhone", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock", b"Image"]
     ]
 
     def search(query=b""):
@@ -81,16 +82,19 @@ def verify_grid(vm):
         search()
 
     keys = list(vm.stars)
+    assert list(vm.gears) == keys[1:4] + [keys[6]]
     star(keys[4])
-    vm.check_layout([1, 2, 2, 1])
+    vm.check_layout([1, 2, 2, 2])
     star(keys[0])
-    vm.check_layout([2, 2, 2])
-    assert vm.layout == [fav, names[0], names[4], default, *names[1:4], names[5], custom, soon]
+    vm.check_layout([2, 2, 2, 1])
+    assert vm.layout == [fav, names[0], names[4], default, *names[1:4], *names[5:], custom, soon]
     search(b"ZOOM")
     vm.check_layout([1])
+    assert not vm.gears
     assert vm.layout == [fav, names[4], default, empty, custom, empty]
     search(b"wHEn RePLying")  # description only
     vm.check_layout([1])
+    assert list(vm.gears) == [keys[3]]
     assert vm.layout == [fav, empty, default, names[3], custom, empty]
     search(b"unmatched")
     vm.check_layout([])
@@ -100,10 +104,91 @@ def verify_grid(vm):
         if key not in vm.favorites:
             star(key)
     assert vm.layout == [fav, *names, default, empty, custom, soon]
+    assert list(vm.gears) == keys[1:4] + [keys[6]]
     for key in keys:
         star(key)
     assert vm.layout == [default, *names, custom, soon]
-    assert not vm.values and vm.observed["redraws"] == [42] * 12
+    assert not vm.values and vm.observed["redraws"] == [42] * 14
+
+
+def verify_options(vm):
+    vm.put(BP, 0x60B000)
+    vm.write(vm.reg(BP) + 0x8D0, struct.pack("<Q", vm.owner))
+    vm.write(vm.symbols["ShowPlugins"], b"\x01")
+    vm.observed.update(frameClick=True, redraws=[])
+    gears = vm.gears.copy()
+
+    def frame():
+        vm.observed.pop("dialogTitle", None)
+        vm.invoke(vm.symbols["FrameWithPrompt"], vm.root, vm.root + 128, vm.root + 256)
+
+    def click(capture):
+        vm.write(vm.rc + 1024, capture)
+        vm.invoke(vm.symbols["CheckPlugin"], vm.rc + 1024, 0)
+
+    frame()
+    panels = [
+        (
+            b"platform_indicators",
+            b"PlatformIndicators",
+            "Devices",
+            ["dmList", "profiles", "members", "chat", "self"],
+        ),
+        (b"silent_typing", b"SilentTyping", "Typing", ["direct", "groups", "servers"]),
+        (b"no_reply_mention", b"NoReplyMention", "Replies", ["friends", "strangers"]),
+    ]
+    for plugin, title, section, keys in panels:
+        click(gears[plugin])
+        frame()
+        assert vm.observed["dialogTitle"] == title and list(vm.switches) == keys
+        assert all(value for value, _ in vm.switches.values())
+        old_close = vm.observed[200]
+        for key in keys:
+            on, action = vm.switches[key]
+            assert on
+            before = len(vm.writes)
+            click(action)
+            click(action)
+            click(old_close)
+            frame()
+            assert vm.writes[before:] == [section + "." + key]
+            assert vm.observed["dialogTitle"] == title and not vm.switches[key][0]
+        click(vm.observed[200])
+        frame()
+        assert "dialogTitle" not in vm.observed
+    assert len(vm.settings) == 10 and not any(vm.settings.values())
+    assert vm.observed["redraws"] == [91] * 16
+    assert not vm.values and not vm.favorites
+
+    view = 0x604000
+    vm.write(vm.symbols["Badges"], struct.pack("<6Q", view, 0, 0, 0, 0, 700))
+    click(gears[b"image_background"])
+    assert vm.word(view + 72) == 1 and not vm.values
+    vm.write(vm.symbols["Badges"], bytes(48))
+    print("OK  ImageBackground gear requests the editor while disabled")
+
+    # Simulate another startup using the same INI, including a failed write and retry.
+    vm.write(vm.symbols["Plugins"], bytes(160))
+    vm.observed.update(checkedUpdate=False, launches=0, closed=[], frameClick=False)
+    verify_startup(vm)
+    vm.observed.update(frameClick=True, readOnly=True)
+    click(vm.gears[b"silent_typing"])
+    frame()
+    assert not any(value for value, _ in vm.switches.values())
+    click(vm.switches["groups"][1])
+    frame()
+    assert not vm.switches["groups"][0] and not vm.settings["Typing.groups"]
+    vm.observed["readOnly"] = False
+    click(vm.switches["groups"][1])
+    frame()
+    assert vm.switches["groups"][0] and vm.settings["Typing.groups"]
+    stale = vm.switches["groups"][1]
+    vm.write(vm.symbols["ShowPlugins"], b"\x02")
+    frame()
+    click(stale)
+    assert "dialogTitle" not in vm.observed and vm.settings["Typing.groups"]
+    vm.observed.update(frameClick=False, redraws=[])
+    print("OK  three native plugin dialogs, ten persistent switches, stale clicks and save retry")
 
 
 def verify_general(vm):
@@ -136,7 +221,7 @@ def verify_general(vm):
     print(
         "OK  General, reciprocal visibility, previous preference, Client, four update states and website link"
     )
-    vm.observed.update(removal=True, redraws=[])
+    vm.observed.update(frameClick=True, redraws=[])
     print("OK  native star hover, callbacks, switches, dividers, order, empty states, search, six widths")
 
 
@@ -220,6 +305,7 @@ def verify_switch(image, release=False):
     verify_startup(vm)
     if release:
         verify_grid(vm)
+        verify_options(vm)
         verify_general(vm)
         verify_uninstall(vm)
     else:

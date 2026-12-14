@@ -34,5 +34,11 @@
     "name": "BetterTimestamps",
     "description": "Show seconds in message timestamps.",
     "enabled": false
+  },
+  {
+    "id": "image_background",
+    "name": "ImageBackground",
+    "description": "Arrange up to 10 local images as your Discord background.",
+    "enabled": false
   }
 ]

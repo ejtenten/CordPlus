@@ -1,6 +1,7 @@
 # Generated files and local release archives. tools/build/ contains source.
 /build/
 /releases/
+/tests/
 /.work/
 *.exe
 *.dll

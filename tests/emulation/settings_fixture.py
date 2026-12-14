@@ -27,7 +27,7 @@ class SettingsFixture:
         self.read, self.write = self.engine.mem_read, self.engine.mem_write
         self.finish, read_ini, write_ini = 0x600000, 0x600010, 0x600020
         self.ctx, self.root, self.rc = 0x601000, 0x602000, 0x603000
-        self.engine.mem_map(0x600000, 0x30000)
+        self.engine.mem_map(0x600000, 0x50000)
         self.engine.mem_map(UI, STATE - UI + 4096)
         self.write(UI, code)
         self.write(self.ctx, struct.pack("<QII", 123, 42, 17))
@@ -75,7 +75,7 @@ class SettingsFixture:
                 "DropSidebarItems",
             ]
         }
-        self.calls.update({0x1320: "AllocGuard", 0x63E4100: "AllocateHover"})
+        self.calls.update({0x1320: "AllocGuard", 0x63E4100: "AllocateHover", 0xA059B51: "GrowModal"})
         imports = ("Env", "Launch", "WaitProcess", "CloseObject", "Dialog", "Attributes")
         for region in {
             v & ~4095 for v in [*self.calls, SETTINGS["__security_cookie"], *(SETTINGS[k] for k in imports)]
@@ -83,7 +83,17 @@ class SettingsFixture:
             self.engine.mem_map(region, 4096)
         # Execute Phoenix's ID, click-list and hover style builders, including
         # the end of MakeStyle on the following page and the empty-style drop.
-        native = ("DivId", "Interactivity", "PushClick", "MakeStyle", "StyleBackground", "DivHover")
+        native = (
+            "DivId",
+            "Interactivity",
+            "PushClick",
+            "MakeStyle",
+            "StyleBackground",
+            "DivHover",
+            "MakeModal",
+            "ModalBody",
+            "ModalFooter",
+        )
         pages = {SETTINGS[key] & ~4095 for key in native}
         for page in pages | {(SETTINGS["MakeStyle"] & ~4095) + 4096, 0x85CC000}:
             self.engine.mem_map(page, 4096)
@@ -102,6 +112,10 @@ class SettingsFixture:
         self.pairs = {}
         self.sidebar = {}
         self.stars = {}
+        self.gears = {}
+        self.settings = {}
+        self.switches = {}
+        self.writes = []
         self.layout = []
         self.favorites = set()
         self.options = {}
@@ -121,7 +135,7 @@ class SettingsFixture:
         return bytes(self.read(self.word(s + 8), self.word(s + 16)))
 
     def button(self, ptr, index):
-        assert self.read(ptr + 0x32C, 1)[0] == (1 if index == 65 else 2)
+        assert self.read(ptr + 0x32C, 1)[0] == {65: 1, 200: 0}.get(index, 2)
         capture = self.word(ptr + 0x2C0) + 16
         assert int.from_bytes(self.read(capture, 4), "little") == index
         assert self.word(self.word(ptr + 0x2C8) + 40) == self.symbols["CheckPlugin"]
@@ -262,7 +276,13 @@ class SettingsFixture:
                 and self.word(box + 8) == 1
             )
             assert self.word(self.word(listener + 8) + 40) == self.symbols["CheckPlugin"]
-            if star:
+            if ident.startswith(b"cordplus-gear-"):
+                assert self.observed["icon"] == b"icons/Settings.svg"
+                assert self.observed["iconColor"] == 0x969DAAFF
+                hover = self.word(interact + 0x460)
+                assert hover == self.observed.pop("hover") and self.word(hover + 0x158) == 0x858EA338
+                self.gears[ident.removeprefix(b"cordplus-gear-")] = bytes(self.read(box + 16, 16))
+            elif star:
                 key = ident.removeprefix(b"cordplus-star-")
                 assert self.observed["icon"] == (
                     b"icons/Star.svg" if key in self.favorites else b"icons/StarOutline.svg"
@@ -296,7 +316,7 @@ class SettingsFixture:
             self.write(self.reg(C), struct.pack("<QQ", self.observed["rgba"], 0))
         if name == "AllocateHover":
             assert (self.reg(C), self.reg(D)) == (0x280, 8)
-            self.observed["hover"] = 0x606000 + len(self.stars) * 0x280
+            self.observed["hover"] = 0x606000 + (len(self.stars) + len(self.gears)) * 0x280
         if name == "Background" and "tileId" in self.observed:
             s = self.styles[self.reg(D)]
             assert self.read(s + 0x27D, 1) == b"\x05"
@@ -306,14 +326,19 @@ class SettingsFixture:
         if name == "Occlude" and "nextStar" in self.observed:
             s = self.styles[self.reg(D)]
             assert self.read(s + 0x275, 1) == b"\x01" and self.read(s + 0x27D, 1) == b"\x05"
-            assert [self.length(s, off)[1] for off in (0x1D0, 0x1D8, 0x1E8, 0x1F0)] == [7, 7, 34, 34]
+            gear = self.observed["icon"] == b"icons/Settings.svg"
+            bounds = [self.length(s, off)[1] for off in (0x1D0, 0x1D8, 0x1E8, 0x1F0)]
+            assert bounds == [43 if gear else 7, 7, 34, 34]
             assert all(self.length(s, 0x130 + 8 * i) == (0, 8) for i in range(4))
-            self.observed["starId"] = self.observed.pop("nextStar")
+            if gear:
+                self.observed["starId"] = self.observed["nextStar"].replace(b"-star-", b"-gear-")
+            else:
+                self.observed["starId"] = self.observed.pop("nextStar")
         if (name == "Background" and "tileId" in self.observed) or (
             name == "Occlude" and "starId" in self.observed
         ):
             # A fresh Div with one preallocated slot for its first listener.
-            interact = 0x60C000 + 0x600 * (len(self.tiles) + len(self.stars))
+            interact = 0x60C000 + 0x600 * (len(self.tiles) + len(self.stars) + len(self.gears))
             self.write(self.reg(C), struct.pack("<QQ", 0, interact))
             self.write(interact + 0x390, b"\xff")
             self.write(interact + 0x460, bytes(8))
@@ -321,8 +346,17 @@ class SettingsFixture:
             self.observed["painted"] = interact
 
     def observe_dialog(self, name):
+        if name == "GrowModal":
+            assert self.reg(D) == 0 and self.reg(R8) == 1 and self.reg(R9) == 8
+            assert self.word(self.reg(SP) + 40) == 32
+            self.write(self.reg(C), struct.pack("<QQ", 1, 0x60A000 + len(self.captures) * 32))
+        if name == "ModalAny" and self.switches:
+            modal = self.reg(D)
+            assert self.length(modal, 0x90) == (1, 444)
+            assert self.word(modal + 0x28) == self.word(modal + 0x40) == 1
+            self.observed["dialogTitle"] = self.label(modal + 0x150)
         if name == "AddButton":
-            self.button(self.reg(R8), 64)
+            self.button(self.reg(R8), 200 if self.switches else 64)
             self.observed["button"] = True
         if name == "Occlude" and "starId" not in self.observed:
             s = self.styles[self.reg(D)]
@@ -381,10 +415,11 @@ class SettingsFixture:
             raise AssertionError("Unexpected system prompt")
 
     def observe_switch(self, name):
-        if name == "MakeSwitch" and bytes(self.read(self.reg(D), self.reg(R8))) in (
-            b"cordplus-share",
-            b"cordplus-show",
-        ):
+        ident = bytes(self.read(self.reg(D), self.reg(R8))) if name == "MakeSwitch" else b""
+        if ident.startswith(b"cordplus-option-"):
+            key = ident.removeprefix(b"cordplus-option-")
+            self.observed["option"] = (key.decode(), bool(self.reg(R9) & 255))
+        elif ident in (b"cordplus-share", b"cordplus-show"):
             self.observed["pref"] = 67 if self.reg(R8) == len("cordplus-share") else 68
             self.observed["prefOn"] = bool(self.reg(R9) & 255)
         elif name == "MakeSwitch":
@@ -403,7 +438,13 @@ class SettingsFixture:
             self.layout.append(self.observed[name])
         if name == "Allocate":
             assert self.reg(C) == 8 and self.reg(D) == 32
-        if name == "SwitchDiv" and "pref" in self.observed:
+        if name == "SwitchDiv" and "option" in self.observed:
+            key, enabled = self.observed.pop("option")
+            box = self.word(self.reg(D) + 0x240)
+            assert box == self.captures[-1]
+            assert self.word(self.word(self.reg(D) + 0x248) + 32) == self.symbols["CheckPlugin"]
+            self.switches[key] = (enabled, bytes(self.read(box + 16, 16)))
+        elif name == "SwitchDiv" and "pref" in self.observed:
             index = self.observed.pop("pref")
             box = self.word(self.reg(D) + 0x240)
             disabled = self.read(self.reg(D) + 0x251, 1)[0]
@@ -428,6 +469,19 @@ class SettingsFixture:
             self.observed["click"] = self.word(vtable + 32)
 
     def handle_preferences(self, name):
+        if name in ("write", "read") and self.read(self.reg(C), 28).decode("utf-16le") == "PluginOptions\0":
+            key = self.read(self.reg(D), 48).decode("utf-16le").split("\0")[0]
+            if name == "read":
+                assert self.reg(R8) == 1
+                self.put(A, self.settings.get(key, 1))
+            else:
+                self.writes.append(key)
+                if not self.observed.get("readOnly"):
+                    self.settings[key] = self.read(self.reg(R8), 2) == b"1\0"
+                self.put(A, not self.observed.get("readOnly"))
+            self.put(IP, self.word(self.reg(SP)))
+            self.put(SP, self.reg(SP) + 8)
+            return True
         if name in ("write", "read") and self.read(self.reg(C), 14).decode("utf-16le") == "Badges\0":
             key = self.read(self.reg(D), 12).decode("utf-16le").split("\0")[0]
             assert key in ("Share", "Show")
@@ -461,7 +515,7 @@ class SettingsFixture:
             self.write(self.reg(C), bytes(self.read(self.reg(D), self.reg(R8))))
         # A later tile can reuse a previous Div's stack slot.
         if name in ("Flex", "SwitchDiv", "TextBlock"):
-            self.styles[self.reg(C)] = 0x610000 + len(self.allocated) * 0x400
+            self.styles[self.reg(C)] = 0x630000 + len(self.allocated) * 0x400
             self.allocated.append(self.styles[self.reg(C)])
         self.observe_sidebar(name)
         self.observe_labels(name)
@@ -477,7 +531,7 @@ class SettingsFixture:
             self.values.append(self.read(self.reg(R8), 4).decode("utf-16le")[0])
         if name == "Notify":
             assert (self.reg(C), self.reg(D), self.reg(R8)) == (
-                (123, 91, 4) if self.observed.get("removal") else (123, 42, 17)
+                (123, 91, 4) if self.observed.get("frameClick") else (123, 42, 17)
             )
             self.observed["redraws"].append(self.reg(D))
             self.observed["changes"] = self.observed.get("changes", 0) + 1
@@ -496,6 +550,7 @@ class SettingsFixture:
                 "read": 0,
                 "DivStyle": self.styles.get(self.reg(C)),
                 "AllocateHover": self.observed.get("hover"),
+                "GrowModal": 2**64 - 1,
                 "ReadField": 0x605000,
             }.get(name, self.reg(C)),
         )
@@ -509,8 +564,10 @@ class SettingsFixture:
         self.tiles.clear()
         self.pairs.clear()
         self.stars.clear()
+        self.gears.clear()
+        self.switches.clear()
         self.layout.clear()
-        self.write(0x610000, bytes(0x14000))
+        self.write(0x630000, bytes(0x20000))
         self.put(SP, 0x62FF08)
         self.write(self.reg(SP), struct.pack("<Q", self.finish))
         self.put(C, first)

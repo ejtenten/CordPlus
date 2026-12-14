@@ -3,6 +3,7 @@
 #include "gpui/widgets.hpp"
 #include "gpui/search.hpp"
 #include "runtime/manager.hpp"
+#include "runtime/composer.hpp"
 #include "version.h"
 
 #include "settings/sidebar.hpp"
@@ -11,7 +12,7 @@
 #include "settings/footer.hpp"
 #include "runtime/preferences.hpp"
 #include "settings/commands.hpp"
-#include "settings/uninstall.hpp"
+#include "settings/dialogs.hpp"
 #include "settings/icons.hpp"
 #include "settings/general.hpp"
 #include "settings/grid.hpp"
@@ -67,3 +68,7 @@ extern "C" void RenderPlugins(Any* out, Context* ctx, void* window) {
 extern "C" void RenderSettings(Any* out, Context* ctx) {
     render(out, ctx, true, nullptr);
 }
+
+#ifdef CP_IMAGE_BACKGROUND
+#include "background/render.hpp"
+#endif

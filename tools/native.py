@@ -1,4 +1,4 @@
-"""Resolve the two CordPlus x64 COFF objects. Accept only PC-relative code
+"""Resolve the two CordPlus x64 COFF objects. Accept only PC- or image-relative code
 and immutable literals, with a closed set of Phoenix and Windows bindings.
 """
 
@@ -29,7 +29,7 @@ def link(objects, origin, imports):
             offsets[i + 1] = len(code)
             for j in range(entries):
                 offset, symbol, kind = unpack_from("<IIH", obj, relocs + j * 10)
-                if not 4 <= kind <= 9 or offset + 4 > size:
+                if not 3 <= kind <= 9 or offset + 4 > size:
                     raise ValueError(f"Unsupported AMD64 relocation {kind} in {path}")
                 fixups.append((len(code) + offset, names, local, symbol, kind))
             code.extend(obj[data : data + size])
@@ -48,9 +48,12 @@ def link(objects, origin, imports):
                     public[name] = local[i]
             i += 1 + aux
     for pos, names, local, symbol, kind in fixups:
-        target = local.get(symbol, public.get(names[symbol]))
+        target = 0 if names[symbol] == "__ImageBase" else local.get(symbol, public.get(names[symbol]))
         if target is None:
             raise ValueError(f"Unresolved symbol {names[symbol]}")
         (addend,) = unpack_from("<i", code, pos)
-        pack_into("<i", code, pos, target + addend - (origin + pos + kind))
+        # MSVC addresses indexed tables via __ImageBase + ADDR32NB (an RVA).
+        # REL32 through REL32_5 use the end of the instruction instead.
+        relative_to = 0 if kind == 3 else origin + pos + kind
+        pack_into("<i", code, pos, target + addend - relative_to)
     return bytes(code), public

@@ -14,7 +14,8 @@ struct BadgeEntry {
 struct BadgeView {
     Word owner, revision, read;
     Word serial, accepted, slot, count;
-    Word version, refresh, reserved;
+    Word version, refresh;
+    unsigned editor, background;
     BadgeEntry entries[4096];
 };
 
@@ -69,25 +70,29 @@ static void appendPid(wchar_t* out, unsigned pid) {
     *out = 0;
 }
 
-static bool connectView(void* kernel, unsigned pid) {
+static void* sharedView(void* kernel, unsigned pid, wchar_t* name, unsigned size) {
     using Create = void* (*)(void*, void*, unsigned, unsigned, unsigned, const wchar_t*);
     using Map = void* (*)(void*, unsigned, unsigned, unsigned, Word);
     auto create = api<Create>(kernel, "CreateFileMappingW");
     auto map = api<Map>(kernel, "MapViewOfFile");
     auto error = api<unsigned (*)()>(kernel, "GetLastError");
-    Badges.tick = api<Tick>(kernel, "GetTickCount64");
-    if (!create || !map || !error || !Badges.tick) return false;
-    wchar_t name[48] = L"Local\\CordPlus.Badges.";
+    if (!create || !map || !error) return nullptr;
     appendPid(name, pid);
-    auto file = create(reinterpret_cast<void*>(~Word(0)), nullptr, 4, 0, sizeof(BadgeView), name);
-    if (!file) return false;
+    auto file = create(reinterpret_cast<void*>(~Word(0)), nullptr, 4, 0, size, name);
+    if (!file) return nullptr;
     // Do not attach to an existing mapping belonging to another process.
-    if (error() != 183) Badges.view = static_cast<BadgeView*>(map(file, 6, 0, 0, sizeof(BadgeView)));
+    auto view = error() == 183 ? nullptr : map(file, 6, 0, 0, size);
     // Keep the mapping handle open so the local worker can open it by name.
-    if (!Badges.view) {
-        CloseObject(file);
-        return false;
-    }
+    if (!view) CloseObject(file);
+    return view;
+}
+
+static bool connectView(void* kernel, unsigned pid) {
+    Badges.tick = api<Tick>(kernel, "GetTickCount64");
+    if (!Badges.tick) return false;
+    wchar_t name[48] = L"Local\\CordPlus.Badges.";
+    Badges.view = static_cast<BadgeView*>(sharedView(kernel, pid, name, sizeof(BadgeView)));
+    if (!Badges.view) return false;
     using Load = void* (*)(const wchar_t*, void*, unsigned);
     auto load = api<Load>(kernel, "LoadLibraryExW");
     auto bcrypt = load ? load(L"bcrypt.dll", nullptr, 0x800) : nullptr; // system32 only
@@ -125,9 +130,10 @@ struct PanelAccount {
 extern "C" void AccountReady(const PanelAccount* user) {
     bool first = !Badges.seen;
     Badges.seen = true;
-    Badges.owner = user->hasId == 1 && user->status <= 2 && user->id >= (Word(1) << 40) && !(user->id >> 63)
-                       ? user->id
-                       : 0;
+    // The local indicator filter also applies while invisible or not sharing a badge.
+    Plugins.account = user->hasId == 1 && user->id >= (Word(1) << 40) && !(user->id >> 63) ? user->id : 0;
+    Plugins.desktopStatus = user->status <= 2 ? user->status + 1 : 0;
+    Badges.owner = user->status <= 2 ? Plugins.account : 0;
     if (!Plugins.started) {
         BootPlugins();
         return;

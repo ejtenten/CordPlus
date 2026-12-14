@@ -16,6 +16,8 @@ internal static class BadgeView
     const int Count = 48;
     internal const int VersionState = 56;
     internal const int Refresh = 64;
+    internal const int Editor = 72;
+    internal const int Background = 76;
     const int Entries = 80;
     const int EntrySize = 24;
     internal const int Capacity = Entries + EntrySize * BadgeProtocol.Limit;

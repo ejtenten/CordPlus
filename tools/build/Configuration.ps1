@@ -2,12 +2,22 @@ function Get-BuildTools {
     $assembler = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\ml64.exe" |
         Sort-Object FullName | Select-Object -Last 1
     if (!$assembler) { throw 'Install Visual Studio Build Tools with MSVC x64.' }
+    $sdk = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10'
+    $fxc = Get-ChildItem "$sdk\bin\*\x64\fxc.exe" | Sort-Object FullName | Select-Object -Last 1
+    if (!$fxc) { throw 'Install the Windows SDK with the Direct3D shader compiler.' }
+    $include = Join-Path "$sdk\Include" $fxc.Directory.Parent.Name
     $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     $interpreters = @(Get-Command python -CommandType Application)
     $python = ($interpreters | Where-Object { $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1).Source
     if (!$python) { $python = $interpreters[0].Source }
     return @{
         Assembler = $assembler.FullName
+        Shader = $fxc.FullName
+        Includes = @("/I$($assembler.Directory.Parent.Parent.Parent.FullName)\include",
+            "/I$include\um", "/I$include\shared", "/I$include\ucrt", "/I$include\winrt")
+        Libraries = @("/LIBPATH:$($assembler.Directory.Parent.Parent.Parent.FullName)\lib\x64",
+            "/LIBPATH:$sdk\Lib\$($fxc.Directory.Parent.Name)\um\x64",
+            "/LIBPATH:$sdk\Lib\$($fxc.Directory.Parent.Name)\ucrt\x64")
         Cpp = Join-Path $assembler.DirectoryName 'cl.exe'
         Compiler = $compiler
         Python = $python
@@ -70,6 +80,9 @@ function Get-CompilationOptions([string]$Compiler) {
         "/reference:$fx\WPF\WindowsBase.dll", "/reference:$fx\System.Xaml.dll"
         '/resource:src\installer\Installer.xaml,CordPlus.View'
         '/resource:src\updates\UpdateNotice.xaml,CordPlus.Notice'
+        '/resource:src\background\Editor.xaml,CordPlus.Background'
+        'src\background\BackgroundEditor.cs', 'src\background\DiscordPreview.cs'
+        'src\background\Composition.cs', 'src\background\BackgroundSession.cs'
         '/resource:build\Logo.png,CordPlus.Logo', '/resource:assets\Phoenix.jpg,CordPlus.Backdrop'
         'src\installer\Program.cs', 'src\installer\Installer.cs', 'src\installer\Installer.Setup.cs'
         'src\installer\Installer.View.cs', 'src\installer\Installer.Motion.cs'

@@ -58,6 +58,7 @@ class FeatureFixture:
         self.badge_layout = {}
         self.sparkles = []
         self.testing_dm = False
+        self.testing_composer = False
         self.cpu.hook_add(UC_HOOK_CODE, self.external)
         self.user = 123456789123456789
 
@@ -241,8 +242,15 @@ class FeatureFixture:
             pass
         elif address == self.base + self.symbols["NewTimeRow"]:
             self.put(A, self.row(self.time_row))
+        elif self.testing_composer and address == self.base + 0x1BF7B0:
+            assert self.reg(C) == 0x140000
+            self.put(A, 0x140100)  # workspace for the synthetic chat context
+        elif self.testing_composer and address == self.base + 0xADC22B0:
+            pass  # release thread-local lock metadata
+        elif self.testing_composer and address - self.base in (0x9FAF606, 0x9FAF670):
+            self.put(A, 0)  # both synthetic hash tables use a single occupied bucket
         elif address == self.base + self.symbols["ComposerTyping"]:
-            self.events.append("typing")
+            self.events.append(tuple(self.reg(reg) for reg in (C, D, R8, R9)))
         elif address == self.base + self.symbols["DropIds"]:
             self.events.append(("drop", self.word(self.reg(C) + 8)))
         elif address == self.base + self.symbols["GrowEvents"]:
@@ -352,6 +360,20 @@ class FeatureFixture:
         self.put(D, on)
         self.put(R9, 0)
         self.invoke(self.symbols["CheckPlugin"])
+
+    def option(self, name, on):
+        names = "dmList profiles members chat self direct groups servers friends strangers".split()
+        index = names.index(name)
+        route = self.base + self.symbols["ShowPlugins"]
+        previous = bytes(self.read(route, 2))
+        self.write(route, bytes((1, 2 if index < 5 else 3 if index < 8 else 4)))
+        prefs = self.base + self.symbols["Prefs"]
+        frame = bytes(self.read(prefs + 704, 12))
+        self.write(0x103000, struct.pack("<I", 201 + index * 2 + on) + frame)
+        self.put(C, 0x103000)
+        self.put(R9, 0)
+        self.invoke(self.symbols["CheckPlugin"])
+        self.write(route, previous)
 
     def presence(self, devices, status="online", nested=False):
         sample = dict(status=status, client_status=devices, activities=[])

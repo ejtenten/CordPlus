@@ -6,13 +6,21 @@ function Invoke-ManagedTests([string]$Compiler, [hashtable]$Options, [string]$St
     if ($LASTEXITCODE) { throw 'Update tests failed.' }
 
     $installer = $Options.Installer
-    & $Compiler /target:exe /main:InstallerTests /out:build\InstallerTests.exe @installer tests\InstallerTests.cs tests\BadgeTests.cs
+    & $Compiler /target:exe /main:InstallerTests /out:build\InstallerTests.exe @installer tests\InstallerTests.cs tests\BadgeTests.cs tests\BackgroundTests.cs
     if ($LASTEXITCODE) { throw 'Installer test compilation failed.' }
     & .\build\InstallerTests.exe $Staged
     if ($LASTEXITCODE) { throw 'Installer tests failed.' }
 }
 
 function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
+    $includes = $Tools.Includes
+    $libraries = $Tools.Libraries
+    & $Tools.Cpp /nologo /std:c++17 /W4 /WX /O2 /Ibuild @includes /Fobuild\background.obj /Febuild\background-test.exe tests\background.cpp /link @libraries d3d11.lib
+    if ($LASTEXITCODE) { throw 'Background test compilation failed.' }
+    & .\build\background-test.exe $Phoenix
+    if ($LASTEXITCODE) { throw "Background rendering failed at line $LASTEXITCODE." }
+    Write-Output 'OK  D3D11 WARP with Phoenix quads, state restoration and disabling'
+
     New-Item -ItemType Directory -Force build\fixture | Out-Null
     & $Tools.Python tools\catalog.py tests\fixture build\fixture\catalog.inc
     if ($LASTEXITCODE) { throw 'Fixture catalog failed.' }

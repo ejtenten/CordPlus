@@ -39,5 +39,8 @@ enum Action : unsigned {
     showOthers,
     badgeLink,
     download,
-    favoriteBase = 128
+    favoriteBase = 128,
+    gearBase = favoriteBase + 64,
+    dismissOptions = gearBase + 8,
+    optionBase
 };

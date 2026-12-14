@@ -1,5 +1,9 @@
 #pragma once
 
+#define CP_TEXT2(x) L##x
+#define CP_TEXT(x) CP_TEXT2(x)
+#include "options.hpp"
+
 // Only direct, statically compiled calls are generated. No runtime manifest,
 // path lookup for code, plugin ABI, interpreter or dynamic registration.
 struct PluginState {
@@ -7,7 +11,17 @@ struct PluginState {
     bool enabled[64];
     bool saveFailed;
     bool favorite[64];
+    bool disabled[optionCount];
+    unsigned char desktopStatus;
+    unsigned long long account;
 };
+
+static_assert(sizeof(PluginState) <= 1024 - 16);
+extern "C" PluginState Plugins;
+
+inline bool selected(Option option) {
+    return !Plugins.disabled[unsigned(option)];
+}
 
 // Separate feature switches so the native controls never depend on catalog order.
 struct Features {
@@ -19,6 +33,8 @@ extern "C" Features Flags;
 
 namespace builtins {
     struct Defaults {
+        static constexpr Panel panel = Panel::None;
+
         static bool start() { return true; }
 
         static void stop() {}
@@ -29,19 +45,23 @@ namespace builtins {
 
 #include "catalog.inc"
 
-extern "C" PluginState Plugins;
 bool readChoice(const wchar_t* section, const wchar_t* id, bool fallback);
 bool writeChoice(const wchar_t* section, const wchar_t* id, bool enabled);
 void checkUpdates();
 
-#define CP_TEXT2(x) L##x
-#define CP_TEXT(x) CP_TEXT2(x)
+static void loadOptions(Panel panel) {
+    if (panel == Panel::None) return;
+    for (unsigned i = 0; i < optionCount; ++i)
+        if (options[i].panel == panel)
+            Plugins.disabled[i] = !readChoice(L"PluginOptions", options[i].key, true);
+}
 
 extern "C" void BootPlugins() {
     if (Plugins.started) return;
     Plugins.started = true;
     checkUpdates();
 #define CP_BOOT(n, id, label, about, initial)                                                                \
+    loadOptions(builtins::Plugin_##id::panel);                                                               \
     Plugins.favorite[n] = readChoice(L"Favorites", CP_TEXT(#id), false);                                     \
     if (readChoice(L"Plugins", CP_TEXT(#id), initial)) Plugins.enabled[n] = builtins::Plugin_##id::start();
     CP_EACH(CP_BOOT)

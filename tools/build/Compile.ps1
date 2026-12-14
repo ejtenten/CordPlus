@@ -3,6 +3,9 @@ function Invoke-PluginCompiler([hashtable]$Tools, [switch]$Fixture) {
     if ($Fixture) {
         $flags += @('/Ibuild\fixture', '/Itests\fixture', '/Ibuild', '/Fobuild\fixture\plugins.obj')
     } else {
+        & $Tools.Shader /nologo /T ps_4_1 /E Wallpaper /O3 /Qstrip_reflect /Qstrip_debug /Vn WallpaperPS /Fh build\wallpaper.h src\native\background\wallpaper.hlsl
+        if ($LASTEXITCODE) { throw 'Background shader compilation failed.' }
+        $flags += $Tools.Includes
         $flags += @('/Ibuild', '/Iplugins', '/Fobuild\plugins.obj')
     }
     & $Tools.Cpp @flags src\native\plugins.cpp

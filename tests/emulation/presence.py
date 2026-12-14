@@ -20,7 +20,7 @@ from build_settings import END_OF_SECTIONS
 
 
 def verify_indicators(vm):
-    def labels(expected, member=vm.user):
+    def labels(expected, member=vm.user, hidden=None):
         sp = 0x10FE00
         vm.put(BP, sp + 0x80)
         vm.testing_dm = True
@@ -38,7 +38,7 @@ def verify_indicators(vm):
             vm.put(R8, 0x115200)
             vm.invoke(0x1631A69, vm.base + 0x1631A6E, sp)
             wanted = ["name+tag"]
-            if expected and kind == 1 and has_user:
+            if expected and hidden != "dmList" and kind == 1 and has_user:
                 wanted.extend((b"icons/" + icons[g] + b".svg", color, 16) for g, color in expected)
                 wanted.append("append")
             assert vm.reg(A) == 0x115000 and vm.dm == wanted, vm.dm
@@ -62,11 +62,13 @@ def verify_indicators(vm):
                         vm.put(D, vm.status)
                         vm.invoke(add_status, vm.base + add_status + 5, sp)
                         assert vm.contents(vm.column) == [vm.name_row, vm.status]
-                    assert vm.contents(vm.name_row) == [*prefix, *expected]
+                    assert vm.contents(vm.name_row) == (prefix if hidden == "members" else [*prefix, *expected])
 
         # Use the client row builder and both actual header prologues. The
         # message snowflake must never be used for the author's presence.
         message = 0x11C000
+        if hidden == "chat":
+            expected = []
         vm.write(message + 0x1F8, struct.pack("<Q", vm.user + 1 if member == vm.user else vm.user))
         vm.write(vm.reg(BP) + 0x358, struct.pack("<40xQ", member))
         vm.invoke(0x6D6CDE0, vm.base + 0x6D6CDF8, sp)
@@ -89,6 +91,10 @@ def verify_indicators(vm):
     labels([])
     vm.toggle(1, 1)
     labels([(537, 0x23A55AFF), (314, 0xF0B232FF)])
+    for location in ("dmList", "members", "chat"):
+        vm.option(location, False)
+        labels([(537, 0x23A55AFF), (314, 0xF0B232FF)], hidden=location)
+        vm.option(location, True)
     labels([], vm.user + 1)
     vm.presence({"mobile": "dnd"}, nested=True)
     labels([(406, 0xF23F43FF)])
@@ -179,6 +185,13 @@ def verify_badges(vm):
         assert show(profile_name) == ["wrap"]
     vm.toggle(1, 1)
     assert show(profile_name) == ["profile-name", (*screen, 20), "wrap"]
+    vm.option("profiles", False)
+    assert show(profile_name) == ["wrap"]
+    assert show(direct) == ["name+tag", (*screen, 16), "badge"]
+    vm.option("profiles", True)
+    vm.option("dmList", False)
+    assert show(direct) == ["name+tag", "badge"]
+    vm.option("dmList", True)
     assert show(direct) == ["name+tag", (*screen, 16), "badge"]
     assert show(member_site) == ["badge", "wrap", "member-host"]
     assert vm.contents(vm.name_row) == [vm.name, (537, 0x23A55AFF)]
@@ -207,6 +220,21 @@ def verify_badges(vm):
     assert vm.clicked == [2]
     account(vm.user, 0)
     snapshot()
+    vm.option("self", False)
+    for state in (0, 4):
+        account(vm.user, state)
+        assert show(profile_name) == ["wrap"] and show(direct) == ["name+tag"]
+        assert show(member_site) == [] and vm.contents(vm.name_row) == [vm.name]
+        vm.put(C, vm.row(vm.time_row))
+        vm.put(D, vm.timestamp)
+        vm.put(R8, vm.user)
+        vm.invoke(vm.symbols["BeforeTime"])
+        assert vm.contents(vm.time_row) == [vm.timestamp]
+    account(owner, 0)
+    assert show(profile_name)[0] == "profile-name"
+    account(vm.user, 0)
+    vm.option("self", True)
+    assert show(profile_name)[0] == "profile-name"
     for site in (direct, member_site, voice, banner, profile_name):
         assert "badge" not in show(site)
     for hidden in (3, 4, 5):
@@ -226,6 +254,15 @@ def verify_badges(vm):
     assert "badge" in show(direct)
     vm.presence({}, "dnd")
     assert "badge" in show(banner)
+    # Phoenix may omit our own client_status. Only the local, visible
+    # desktop can be inferred from the account panel.
+    account(vm.user, 1)
+    assert show(profile_name) == ["profile-name", (screen[0], 0xF0B232FF, 20), "wrap"]
+    vm.option("self", False)
+    assert show(profile_name) == ["wrap"]
+    vm.option("self", True)
+    account(vm.user, 4)
+    assert show(profile_name) == ["wrap"]
     vm.toggle(1, 0)
     vm.badge_test = vm.testing_dm = False
     vm.write(badges, bytes(168))

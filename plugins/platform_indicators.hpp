@@ -28,6 +28,8 @@ extern "C" {
 
 namespace builtins {
     struct Plugin_platform_indicators : Defaults {
+        static constexpr Panel panel = Panel::Devices;
+
         static bool start() {
             Indicators = 1;
             return true;
@@ -63,19 +65,23 @@ static bool visiblePresence(Word id) {
     return id >= 128 && !(id >> 63) && Devices.visible[bucket(id)] == id;
 }
 
-static unsigned devices(Word id) {
-    if (!Indicators || id < 128 || id >> 63) return 0;
+static unsigned devices(Word id, Option location) {
+    if (!Indicators || !selected(location) || id < 128 || id >> 63) return 0;
+    bool own = id == Plugins.account;
+    if (own && !selected(Option::self)) return 0;
     Word value = Devices.entries[bucket(id)];
-    return (value >> 8) == (id >> 7) ? Byte(value) : 0;
+    unsigned states = (value >> 8) == (id >> 7) ? Byte(value) : 0;
+    // The local desktop session need not appear in incoming presences.
+    return own && !states ? Plugins.desktopStatus : states;
 }
 
 static unsigned tint(unsigned state) {
     return state == 1 ? 0x23a55aff : state == 2 ? 0xf0b232ff : 0xf23f43ff;
 }
 
-static void* addIndicators(void* row, Word id) {
+static void* addIndicators(void* row, Word id, Option location) {
     constexpr unsigned short glyphs[] = {537, 406, 314, 311};
-    unsigned states = devices(id);
+    unsigned states = devices(id, location);
     for (unsigned i = 0; states && i < 4; ++i, states >>= 2) {
         if (!(states & 3)) continue;
         Badge badge = {6, 16, tint(states & 3), {}, glyphs[i], 0, 1};

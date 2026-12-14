@@ -104,6 +104,9 @@ internal static class Badges
             var presence = new Thread(
                 () =>
                     Worker(view, () => !owner.WaitForExit(350), body => BadgeProtocol.Exchange(http, body)));
+            var background = new Thread(() => BackgroundSession.Run(pid, view, phoenix.BackgroundFile));
+            background.SetApartmentState(ApartmentState.STA);
+            background.Start();
             presence.Start();
             try
             {
@@ -112,6 +115,7 @@ internal static class Badges
             finally
             {
                 presence.Join();
+                background.Join();
             }
         }
     }

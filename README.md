@@ -1,8 +1,26 @@
-# CordPlus 0.4.6
+# CordPlus 0.5
 
-CordPlus dodaje do ustawień Discord Phoenix dwie karty. **Plugins** zawiera wyszukiwarkę, ulubione i sześć wbudowanych wtyczek. **Settings** pozwala zarządzać odznakami, sprawdzić aktualizację i odinstalować CordPlus. Projekt obsługuje Phoenix 2.0.101321 na Windows x64.
+CordPlus dodaje do ustawień Discord Phoenix dwie karty. **Plugins** zawiera wyszukiwarkę, ulubione i siedem wbudowanych wtyczek. **Settings** pozwala zarządzać odznakami, sprawdzić aktualizację i odinstalować CordPlus. Projekt obsługuje Phoenix 2.0.101321 na Windows x64.
 
 Wtyczki są domyślnie wyłączone. Obie opcje odznak są domyślnie włączone. Przy widocznym statusie i włączonym udostępnianiu klient wysyła do cord.plus tymczasowy skrót identyfikatora konta. Ustawienia są wspólne dla profilu Windows i trafiają do `%LOCALAPPDATA%\CordPlus\settings.ini`.
+
+Zębatka po lewej stronie gwiazdki otwiera ustawienia wtyczki, również gdy wtyczka jest wyłączona. W oknach z przełącznikami każda zmiana zapisuje się od razu w sekcji `[PluginOptions]`. Przycisk **Done** zamyka okno. Wszystkie przełączniki w tych oknach są domyślnie włączone.
+
+| Wtyczka | Co można ustawić |
+| --- | --- |
+| PlatformIndicators | Ikony urządzeń na liście DM, w profilach, na listach członków serwerów i grup oraz na czacie. Osobna opcja steruje widocznością własnego wskaźnika. |
+| SilentTyping | Ukrywanie pisania osobno w DM-ach, grupach i na serwerach. |
+| NoReplyMention | Domyślne wyłączenie wzmianki osobno przy odpowiedzi znajomemu i osobie spoza listy znajomych. |
+| ImageBackground | Położenie i rozmiar do 10 obrazów oraz krycie całego tła. |
+
+## ImageBackground
+
+1. W **CordPlus → Plugins** włącz **ImageBackground** i kliknij zębatkę. Osobne okno edytora pokazuje schemat Discorda o proporcjach okna klienta.
+2. Kliknij **Wybierz obrazy** lub przeciągnij pliki na pole pod podglądem. Każdy obraz trafia na środek w największym rozmiarze, który mieści się w całości. Obsługiwane są PNG, JPG, BMP i pierwsza klatka GIF, do 32 MB i 64 megapikseli na plik.
+3. Przesuń obraz, aby wyrównać go do krawędzi okna lub do środka. Turkusowe linie pojawiają się tylko podczas przyciągania do osi. Przeciągnij prawy dolny róg, aby zmienić rozmiar z zachowaniem proporcji. Krzyżyk w lewym górnym rogu usuwa obraz. Miniatura przenosi wybrany obraz na wierzch.
+4. **Zastosuj** zapisuje układ. **Anuluj**, Escape i zamknięcie okna odrzucają zmiany. Możesz przygotować tło przy wyłączonej wtyczce i włączyć je później.
+
+Kopie obrazów i układ są w `%LOCALAPPDATA%\CordPlus\ImageBackground.cpb`. Przeniesienie oryginałów nie zmienia tła. Wyłączenie wtyczki zachowuje plik, a odinstalowanie CordPlusa go usuwa.
 
 ## Gdzie szukać kodu
 
@@ -13,6 +31,7 @@ Wtyczki są domyślnie wyłączone. Obie opcje odznak są domyślnie włączone.
 | Instalacja | [Installer.Setup.cs](src/installer/Installer.Setup.cs) | Zmiana plików, restart i odzyskiwanie po błędzie |
 | Phoenix | [Phoenix.cs](src/phoenix/Phoenix.cs) | Sprawdzanie wydania i kopii. Pliki `.Processes.cs` i `.SupportFiles.cs` obsługują procesy i pliki pomocnicze |
 | Aktualizacje | [Updates.cs](src/updates/Updates.cs) | Metadane, porównanie wersji. `UpdateMonitor` odświeża stan, `UpdateNotice` pokazuje okno, `ReleasePackage` sprawdza podpis |
+| Tło | [BackgroundSession.cs](src/background/BackgroundSession.cs) i [render.hpp](src/native/background/render.hpp) | Edytor WPF, zapis układu i przekazanie obrazu do Direct3D przez pamięć współdzieloną |
 | Odznaki | [Badges.cs](src/badges/Badges.cs) | Sesja i odświeżanie. `BadgeProtocol` obsługuje komunikację, `BadgeView` opisuje pamięć współdzieloną |
 | Karty ustawień | [plugins.cpp](src/native/plugins.cpp) | Budowa widoków z modułów `settings/`, `gpui/` i `badges/` |
 | Nawigacja | [settings.asm](src/native/settings.asm) | Punkt wejścia dla modułów `asm/*.inc` |
@@ -25,7 +44,7 @@ Kompilator tworzy po jednym obiekcie dla C++ i ASM. Kolejność nagłówków w `
 
 ## Budowanie i testy
 
-Wymagane są Windows x64, .NET Framework 4.8, PowerShell, Python 3.11 lub nowszy, MSVC x64 z `cl.exe` i `ml64.exe` oraz oryginalny obraz obsługiwanej wersji Phoenix. Pełny proces, także z opcją `-Test`, podpisuje wydanie i sprawdza podpis. Wymaga istniejącego klucza wydawniczego na profilu autora. Repozytorium zawiera wyłącznie klucze publiczne.
+Wymagane są Windows x64, .NET Framework 4.8, PowerShell, Python 3.11 lub nowszy, MSVC x64 z `cl.exe` i `ml64.exe`, Windows SDK z `fxc.exe` oraz oryginalny obraz obsługiwanej wersji Phoenix. Pełny proces, także z opcją `-Test`, podpisuje wydanie i sprawdza podpis. Wymaga istniejącego klucza wydawniczego na profilu autora. Repozytorium zawiera wyłącznie klucze publiczne.
 
 W katalogu głównym projektu uruchom w PowerShellu
 
@@ -39,6 +58,7 @@ Parametr `-Phoenix` pozwala wskazać oryginalny obraz lub kopię `.cordplus-orig
 
 - `tests/FileTests.cs` sprawdza instalację, ponowną instalację i odtworzenie oryginału na kopii roboczej.
 - `tests/InstallerTests.cs` sprawdza okno WPF, ikony, animacje i powiadomienia. Zrzuty trafiają do `build/installer-*.png`.
+- `tests/BackgroundTests.cs` sprawdza edytor i zapis tła. Zrzuty trafiają do `build/background-*.png`. Test `tests/background.cpp` sprawdza rysowanie paneli na programowym urządzeniu Direct3D 11 WARP.
 - `tests/UpdateTests.cs` i `tests/BadgeTests.cs` sprawdzają podpis, metadane, odznaki i zmiany konta na danych testowych.
 - `tests/manager.cpp` i `tests/catalog_test.py` sprawdzają cykl życia oraz zawartość katalogu. `tests/fixture/` zawiera osobną wtyczkę testową.
 - `tests/verify_ui.py`, `tests/native_test.py` i `tests/features.py` uruchamiają scenariusze natywne. W `tests/emulation/` znajdują się środowiska Unicorn i scenariusze konkretnych funkcji.

@@ -24,8 +24,55 @@ static void requestRemoval() {
 
 static void openBadgeSettings(void* window, void* app);
 
+static bool currentDialog(const Capture* item) {
+    return item->prompt == Prefs.prompt && item->entity == Prefs.frame && item->generation == Prefs.generation;
+}
+
+static void pluginSettingsClick(Capture* item, void* app) {
+    if (ShowPlugins != 1) return;
+    if (item->index < dismissOptions) {
+        unsigned panel = item->index - gearBase;
+#ifdef CP_IMAGE_BACKGROUND
+        if (panel == unsigned(Panel::Images) && !PromptOpen) {
+            if (!Badges.view || !Badges.worker || WaitProcess(Badges.worker, 0) != 258) {
+                if (Badges.worker) CloseObject(Badges.worker);
+                Badges.worker = nullptr;
+                if (!startWorker()) {
+                    Dialog(nullptr, L"Could not open the background editor.", L"CordPlus", 16);
+                    return;
+                }
+            }
+            Badges.view->editor = Badges.view->editor + 1;
+            return;
+        }
+#endif
+        if (PromptOpen || panel < unsigned(Panel::Devices) || panel > unsigned(Panel::Replies)) return;
+        PromptOpen = Byte(panel);
+        Prefs.optionFailed = false;
+    } else {
+        if (PromptOpen < Byte(Panel::Devices) || !currentDialog(item)) return;
+        if (item->index == dismissOptions) {
+            PromptOpen = 0;
+        } else {
+            unsigned action = item->index - optionBase;
+            unsigned i = action / 2;
+            if (i >= optionCount || Byte(options[i].panel) != PromptOpen) return;
+            bool enabled = (action & 1) != 0;
+            Prefs.optionFailed = !writeChoice(L"PluginOptions", options[i].key, enabled);
+            if (!Prefs.optionFailed) Plugins.disabled[i] = !enabled;
+        }
+    }
+    // Each rendered dialog owns its callbacks, including after a failed write.
+    ++Prefs.prompt;
+    Notify(app, Prefs.frame, Prefs.generation);
+}
+
 extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     if (!item) return;
+    if (item->index >= gearBase) {
+        pluginSettingsClick(item, app);
+        return;
+    }
     if (item->index == badgeLink) {
         if (Badges.share && Badges.show && Badges.owner) openBadgeSettings(window, app);
         return;
@@ -57,11 +104,9 @@ extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
         if (item->index == uninstall) {
             if (PromptOpen) return;
             ++Prefs.prompt;
-            PromptOpen = 1;
+            PromptOpen = Byte(Panel::Removal);
         } else {
-            if (!PromptOpen || item->prompt != Prefs.prompt || item->entity != Prefs.frame ||
-                item->generation != Prefs.generation)
-                return;
+            if (PromptOpen != Byte(Panel::Removal) || !currentDialog(item)) return;
             PromptOpen = 0;
             if (item->index == confirmRemoval) requestRemoval();
         }
@@ -73,7 +118,7 @@ extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     // target from this render, since only the switch passes a boolean.
     bool star = item->index >= favoriteBase;
     unsigned index = star ? item->index - favoriteBase : item->index;
-    if (index >= CP_COUNT || item->change.handled) return;
+    if (PromptOpen || index >= CP_COUNT || item->change.handled) return;
     item->change.handled = true;
     Plugins.saveFailed = !(star ? favorite(index, item->change.enable) : toggle(index, item->change.enable));
     Notify(app, item->entity, item->generation);

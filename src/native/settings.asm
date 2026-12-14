@@ -14,6 +14,7 @@ EXTERN SetRowIcon:PROC
 EXTERN FinishSidebar:PROC
 EXTERN PromptOpen:BYTE, RenderFrame:PROC, VersionFooter:PROC
 EXTERN Flags:BYTE, ReplyContinue:PROC, ComposerTyping:PROC
+EXTERN QuietReply:PROC, HideTyping:PROC
 EXTERN MemberName:PROC, PresenceReady:PROC
 EXTERN DirectName:PROC
 EXTERN AccountReady:PROC, AccountContinue:PROC

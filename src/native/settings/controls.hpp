@@ -20,6 +20,12 @@ struct Button {
 };
 
 static_assert(sizeof(Button) == 0x330);
+
+struct alignas(8) Modal {
+    Byte body[0x3d8];
+};
+
+extern "C" void ModalAny(Any*, Modal*, const void*);
 extern "C" void MakeButton(Button*, const char*, Word, SharedString*);
 extern "C" void AddButton(Div*, Div*, Button*);
 
@@ -27,7 +33,8 @@ template <Word N, Word M>
 static void action(Button* button, Context* ctx, Action index, const char (&id)[N], const char (&text)[M]) {
     auto label = literal(text);
     MakeButton(button, id, N - 1, &label);
-    button->variant = index == cancelRemoval ? 1 : 2; // Mana secondary / danger
+    // Mana primary, secondary and danger buttons.
+    button->variant = index == dismissOptions ? 0 : index == cancelRemoval ? 1 : 2;
     button->capture = capture(ctx, index);
     button->methods = Prefs.methods;
 }

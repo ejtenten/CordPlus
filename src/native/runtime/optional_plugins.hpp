@@ -46,11 +46,11 @@ extern "C" void AppendLogRemoval() {
 extern "C" void PresenceReady(const void*) {
 }
 
-static void* addIndicators(void* row, Word) {
+static void* addIndicators(void* row, Word, Option) {
     return row;
 }
 
-static unsigned devices(Word) {
+static unsigned devices(Word, Option) {
     return 0;
 }
 
