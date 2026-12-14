@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+# Preserve the exact public key bytes across Windows checkouts.
+/src/ReleaseKey.txt -text
+/src/UpdateKey.txt -text
+/src/releases.txt text eol=crlf

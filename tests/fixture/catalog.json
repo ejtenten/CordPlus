@@ -1,0 +1,8 @@
+[
+  {
+    "id": "probe",
+    "name": "Lifecycle probe",
+    "description": "Internal test only",
+    "enabled": false
+  }
+]

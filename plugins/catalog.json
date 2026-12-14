@@ -1,0 +1,38 @@
+[
+  {
+    "id": "message_logger",
+    "name": "MessageLogger",
+    "description": "Keep cached deleted messages in red until Discord restarts.",
+    "enabled": false
+  },
+  {
+    "id": "platform_indicators",
+    "name": "PlatformIndicators",
+    "description": "Show devices in profiles, chat, member lists and one-to-one DMs.",
+    "enabled": false
+  },
+  {
+    "id": "silent_typing",
+    "name": "SilentTyping",
+    "description": "Hide your typing indicator from others.",
+    "enabled": false
+  },
+  {
+    "id": "no_reply_mention",
+    "name": "NoReplyMention",
+    "description": "Turn off mentions by default when replying.",
+    "enabled": false
+  },
+  {
+    "id": "image_zoom",
+    "name": "ImageZoom",
+    "description": "Open an image and scroll to zoom at the cursor.",
+    "enabled": false
+  },
+  {
+    "id": "better_timestamps",
+    "name": "BetterTimestamps",
+    "description": "Show seconds in message timestamps.",
+    "enabled": false
+  }
+]

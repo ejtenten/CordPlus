@@ -1,0 +1,147 @@
+; Accept the delete reducer and confirmed deletions from the local user.
+; The local cache helper is also used for failed sends and our own trash
+; button. Only retain through it when called by the confirmation handler.
+CachedDeletion PROC
+    cmp Logging, 0
+    je EraseCached
+    xor r8d, r8d
+    lea rax, DeleteCaller
+    cmp [rbp+588h], rax
+    je RetainMessage
+    lea rax, LocalCaller
+    cmp [rbp+588h], rax
+    jne EraseCached
+    lea rax, SelfCaller
+    cmp [rbp+6F8h], rax
+    jne EraseCached
+    mov r8b, 1
+    jmp RetainMessage
+CachedDeletion ENDP
+
+; Inline in the reducer, using its reserved call space. RSI tracks the
+; event list's length and must follow any refreshes appended for a batch.
+DeletedEvents PROC
+    mov rcx, rdi
+    lea rdx, [rbp+8E0h]
+    mov r8, [rbp+948h]
+    call RefreshDeleted
+    test al, al
+    jnz NotificationsDone
+    mov rsi, [rdi+10h]
+    mov rax, [rbp+8F0h]
+    jmp NotifyDeletes
+DeletedEvents ENDP
+
+DeletedStyle PROC
+    sub rsp, 38h
+    mov [rsp+20h], rcx
+    mov [rsp+28h], rdx
+    mov rcx, rdx
+    mov rdx, [rbx+1F8h]
+    call MarkDeleted
+    mov rcx, [rsp+20h]
+    mov rdx, [rsp+28h]
+    add rsp, 38h
+    jmp MessageHighlight
+DeletedStyle ENDP
+
+DeletedText PROC
+    movups xmm0, [rsi]
+    movaps [rbp+20h], xmm0
+    mov rcx, [r15+1F8h]
+    lea rdx, [rbp+20h]
+    call MarkText
+    jmp TextReady
+DeletedText ENDP
+
+; The timeline separately tracks the pointer over a row and a held-open
+; toolbar. The other caller (preview) only supplies the latter. Only read
+; the outer frame after checking the exact return site for this layout.
+FilterRowMedia MACRO
+    LOCAL ready
+    mov rcx, rax
+    mov rdx, [rbp+868h]
+    mov r8b, [rbp+88Fh]
+    lea r9, TimelineRowCaller
+    cmp [rbp+998h], r9
+    jne ready
+    mov r9, [rbp+990h]
+    or r8b, [r9+4748h]
+ready:
+    call FilterMedia
+ENDM
+
+DeletedMedia PROC
+    FilterRowMedia
+    mov rdx, rax
+    mov rsi, [rbp+718h]
+    jmp MediaReady
+DeletedMedia ENDP
+
+AlternateMedia PROC
+    FilterRowMedia
+    mov r12, rax
+    test rax, rax
+    jmp AlternateReady
+AlternateMedia ENDP
+
+MessageReactions PROC
+    mov r8, [rbp+2C60h]
+    jmp FilterReactions
+MessageReactions ENDP
+
+TrashLabel PROC
+    lea rcx, [rbp-38h]
+    mov rdx, [rdi]
+    call LocalTrashTitle
+    test al, al
+    jnz TrashTitleReady
+    mov [rsp+20h], rbx
+    jmp TranslateTrash
+TrashLabel ENDP
+
+; Keep Copy for a selection but skip web search. Run the native
+; message-data initializer so its unconditional drop remains valid.
+SelectionMenu PROC
+    mov rcx, [rbp+1040h]
+    mov rcx, [rcx+1E8h]
+    call IsDeleted
+    test al, al
+    jnz MessageOptions
+    mov rcx, [rbp+1058h]
+    jmp SelectionSearch
+SelectionMenu ENDP
+
+PUBLIC MenuReactions
+EXTERN QuickMenu:PROC, EmptyQuickMenu:PROC, AppendLogRemoval:PROC
+; The popup builds its quick reactions separately, before the text menu.
+MenuReactions PROC
+    test r12b, r12b
+    jz EmptyQuickMenu
+    mov rcx, [rbp+280h]
+    mov rcx, [rcx+70h] ; source of the native message clone used by MessageMenu
+    mov rcx, [rcx+1E8h]
+    call IsDeleted
+    test al, al
+    jnz EmptyQuickMenu
+    jmp QuickMenu
+MenuReactions ENDP
+
+MessageMenu PROC
+    mov rcx, [rbp+1040h]
+    mov rcx, [rcx+1E8h]
+    call IsDeleted
+    test al, al
+    jz ordinaryMenu
+    lea rcx, [rbp+0F80h]
+    mov rdx, [rbp+1068h]
+    mov r8, [rbp+1040h]
+    mov r8, [r8+1E8h]
+    call AppendLogRemoval
+    jmp FinishMenu
+ordinaryMenu:
+    push 4
+    pop r13
+    lea rdi, [rbp+368h]
+    jmp BuildMenu
+MessageMenu ENDP

@@ -1,0 +1,51 @@
+# CordPlus 0.4.6
+
+CordPlus dodaje do ustawień Discord Phoenix dwie karty. **Plugins** zawiera wyszukiwarkę, ulubione i sześć wbudowanych wtyczek. **Settings** pozwala zarządzać odznakami, sprawdzić aktualizację i odinstalować CordPlus. Projekt obsługuje Phoenix 2.0.101321 na Windows x64.
+
+Wtyczki są domyślnie wyłączone. Obie opcje odznak są domyślnie włączone. Przy widocznym statusie i włączonym udostępnianiu klient wysyła do cord.plus tymczasowy skrót identyfikatora konta. Ustawienia są wspólne dla profilu Windows i trafiają do `%LOCALAPPDATA%\CordPlus\settings.ini`.
+
+## Gdzie szukać kodu
+
+| Obszar | Punkt wejścia | Co tam jest |
+| --- | --- | --- |
+| Instalator | [Program.cs](src/installer/Program.cs) | Obsługa parametrów i otwieranie okna WPF |
+| Okno | [Installer.cs](src/installer/Installer.cs) | Stany przycisków i komunikaty. Pliki `.View.cs` i `.Motion.cs` odpowiadają za widok i animacje |
+| Instalacja | [Installer.Setup.cs](src/installer/Installer.Setup.cs) | Zmiana plików, restart i odzyskiwanie po błędzie |
+| Phoenix | [Phoenix.cs](src/phoenix/Phoenix.cs) | Sprawdzanie wydania i kopii. Pliki `.Processes.cs` i `.SupportFiles.cs` obsługują procesy i pliki pomocnicze |
+| Aktualizacje | [Updates.cs](src/updates/Updates.cs) | Metadane, porównanie wersji. `UpdateMonitor` odświeża stan, `UpdateNotice` pokazuje okno, `ReleasePackage` sprawdza podpis |
+| Odznaki | [Badges.cs](src/badges/Badges.cs) | Sesja i odświeżanie. `BadgeProtocol` obsługuje komunikację, `BadgeView` opisuje pamięć współdzieloną |
+| Karty ustawień | [plugins.cpp](src/native/plugins.cpp) | Budowa widoków z modułów `settings/`, `gpui/` i `badges/` |
+| Nawigacja | [settings.asm](src/native/settings.asm) | Punkt wejścia dla modułów `asm/*.inc` |
+| Wtyczki | [catalog.json](plugins/catalog.json) | Kolejność i wartości domyślne. Implementacje są obok, a [manager.hpp](src/native/runtime/manager.hpp) steruje startem, zapisem i zatrzymaniem |
+| Budowanie | [build.ps1](build.ps1) | Kolejność kroków. W `tools/build/` są konfiguracja, kompilacja, testy i publikacja lokalna |
+
+Przy zmianach wyglądu zacznij od [siatki kafelków](src/native/settings/grid.hpp), [karty Settings](src/native/settings/general.hpp) albo [widoku odznak](src/native/badges/widgets.hpp). Wspólne pola stylu GPUI mają nazwy w [style.hpp](src/native/gpui/style.hpp). Układ pamięci po stronie C++ w [presence.hpp](src/native/badges/presence.hpp) musi odpowiadać [BadgeView.cs](src/badges/BadgeView.cs).
+
+Kompilator tworzy po jednym obiekcie dla C++ i ASM. Kolejność nagłówków w `plugins.cpp` i plików `.inc` w `settings.asm` wpływa na wynik. Pliki w `build/` powstają automatycznie. Wersję ustala [app.manifest](src/app.manifest), a [releases.txt](src/releases.txt) przechowuje sumy zainstalowanych obrazów potrzebne do aktualizacji starszych wydań.
+
+## Budowanie i testy
+
+Wymagane są Windows x64, .NET Framework 4.8, PowerShell, Python 3.11 lub nowszy, MSVC x64 z `cl.exe` i `ml64.exe` oraz oryginalny obraz obsługiwanej wersji Phoenix. Pełny proces, także z opcją `-Test`, podpisuje wydanie i sprawdza podpis. Wymaga istniejącego klucza wydawniczego na profilu autora. Repozytorium zawiera wyłącznie klucze publiczne.
+
+W katalogu głównym projektu uruchom w PowerShellu
+
+```powershell
+python -m pip install --target .work\lib -r requirements-test.txt
+$env:PYTHONPATH = (Resolve-Path .work\lib).Path
+.\build.ps1 -Test
+```
+
+Parametr `-Phoenix` pozwala wskazać oryginalny obraz lub kopię `.cordplus-original`. Bez `-Test` skrypt pomija testy. Poprawnie zbudowany instalator trafia obok `build.ps1`. Samo budowanie nie instaluje rozszerzenia.
+
+- `tests/FileTests.cs` sprawdza instalację, ponowną instalację i odtworzenie oryginału na kopii roboczej.
+- `tests/InstallerTests.cs` sprawdza okno WPF, ikony, animacje i powiadomienia. Zrzuty trafiają do `build/installer-*.png`.
+- `tests/UpdateTests.cs` i `tests/BadgeTests.cs` sprawdzają podpis, metadane, odznaki i zmiany konta na danych testowych.
+- `tests/manager.cpp` i `tests/catalog_test.py` sprawdzają cykl życia oraz zawartość katalogu. `tests/fixture/` zawiera osobną wtyczkę testową.
+- `tests/verify_ui.py`, `tests/native_test.py` i `tests/features.py` uruchamiają scenariusze natywne. W `tests/emulation/` znajdują się środowiska Unicorn i scenariusze konkretnych funkcji.
+- `tests/UpgradePair.cs` jest dodatkowym testem przejścia między dwoma lokalnymi wydaniami.
+
+Testy emulują część wywołań Windows i GPUI. Wygląd kart w działającym Discordzie i odznaki pomiędzy dwoma kontami wymagają oddzielnej weryfikacji.
+
+## Pliki w repozytorium
+
+Git powinien śledzić źródła, testy, zasoby, `tools/build/`, manifest, historię wydań i oba publiczne pliki `src/*Key.txt`. [Reguły ignorowania](.gitignore) wykluczają lokalne kompilacje, archiwa wydań, ustawienia, kopie Discorda oraz materiały prywatne, w tym `tools/CordPlus-key.enc` i pliki DPAPI. Przed pierwszym commitem sprawdź listę za pomocą `git status --short --untracked-files=all`. Instalatory można dołączać do wydań GitHub Releases.

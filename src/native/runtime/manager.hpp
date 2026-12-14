@@ -1,0 +1,94 @@
+#pragma once
+
+// Only direct, statically compiled calls are generated. No runtime manifest,
+// path lookup for code, plugin ABI, interpreter or dynamic registration.
+struct PluginState {
+    bool started;
+    bool enabled[64];
+    bool saveFailed;
+    bool favorite[64];
+};
+
+// Separate feature switches so the native controls never depend on catalog order.
+struct Features {
+    bool quietReplies;
+    bool silentTyping;
+};
+
+extern "C" Features Flags;
+
+namespace builtins {
+    struct Defaults {
+        static bool start() { return true; }
+
+        static void stop() {}
+
+        static void page(unsigned, bool) {}
+    };
+} // namespace builtins
+
+#include "catalog.inc"
+
+extern "C" PluginState Plugins;
+bool readChoice(const wchar_t* section, const wchar_t* id, bool fallback);
+bool writeChoice(const wchar_t* section, const wchar_t* id, bool enabled);
+void checkUpdates();
+
+#define CP_TEXT2(x) L##x
+#define CP_TEXT(x) CP_TEXT2(x)
+
+extern "C" void BootPlugins() {
+    if (Plugins.started) return;
+    Plugins.started = true;
+    checkUpdates();
+#define CP_BOOT(n, id, label, about, initial)                                                                \
+    Plugins.favorite[n] = readChoice(L"Favorites", CP_TEXT(#id), false);                                     \
+    if (readChoice(L"Plugins", CP_TEXT(#id), initial)) Plugins.enabled[n] = builtins::Plugin_##id::start();
+    CP_EACH(CP_BOOT)
+#undef CP_BOOT
+}
+
+extern "C" void OnPage(unsigned route, bool cordplus) {
+    BootPlugins();
+    (void)route;
+    (void)cordplus;
+#define CP_PAGE(n, id, label, about, initial)                                                                \
+    if (Plugins.enabled[n]) builtins::Plugin_##id::page(route, cordplus);
+    CP_EACH(CP_PAGE)
+#undef CP_PAGE
+}
+
+#if CP_COUNT
+template <class Unit> static bool change(unsigned index, const wchar_t* key, bool on) {
+    if (Plugins.enabled[index] == on) return true;
+    if (on && !Unit::start()) return false;
+    if (!writeChoice(L"Plugins", key, on)) {
+        if (on) Unit::stop();
+        return false;
+    }
+    if (!on) Unit::stop();
+    Plugins.enabled[index] = on;
+    return true;
+}
+
+static bool toggle(unsigned index, bool on) {
+    BootPlugins();
+#define CP_TOGGLE(n, id, label, about, initial)                                                              \
+    if (index == n) return change<builtins::Plugin_##id>(n, CP_TEXT(#id), on);
+    CP_EACH(CP_TOGGLE)
+#undef CP_TOGGLE
+    return false;
+}
+
+static bool favorite(unsigned index, bool on) {
+    BootPlugins();
+    if (index >= CP_COUNT) return false;
+    if (Plugins.favorite[index] == on) return true;
+#define CP_FAVORITE(n, id, label, about, initial)                                                            \
+    if (index == n && !writeChoice(L"Favorites", CP_TEXT(#id), on)) return false;
+    CP_EACH(CP_FAVORITE)
+#undef CP_FAVORITE
+    Plugins.favorite[index] = on;
+    return true;
+}
+#endif

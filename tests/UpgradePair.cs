@@ -1,0 +1,98 @@
+// Optional release-to-release smoke test. Use previously signed installers
+// as input. Use a temporary profile and never start or stop Discord.
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+internal static class UpgradePair
+{
+    const BindingFlags Methods = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
+
+    static object Call(Type type, object target, string name, params object[] args)
+    {
+        return type.GetMethods(Methods)
+            .Single(m => m.Name == name && m.GetParameters().Length == args.Length)
+            .Invoke(target, args);
+    }
+
+    static void Check(bool success, string message)
+    {
+        if (!success)
+            throw new Exception(message);
+        Console.WriteLine("OK  " + message);
+    }
+
+    static object Instance(Type type, string root)
+    {
+        return Activator.CreateInstance(type, Methods, null, new object[] { root }, null);
+    }
+
+    static void Main(string[] args)
+    {
+        var old = Assembly.Load(File.ReadAllBytes(args[0]));
+        var next = Assembly.Load(File.ReadAllBytes(args[1]));
+        Check(next.GetName().Version > old.GetName().Version, "Upgrading to a newer release");
+        var original = Path.GetFullPath(args[2]);
+        string version = old.GetName().Version.ToString();
+        var temp = Directory.CreateDirectory(Path.Combine("build", "pair-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            string root = Directory.CreateDirectory(Path.Combine(temp.FullName, "Discord")).FullName;
+            Type prior = old.GetType("Phoenix", true);
+            object app = Instance(prior, root);
+            string client = (string)prior.GetField("Client", Methods).GetValue(app);
+            Directory.CreateDirectory(Path.GetDirectoryName(client));
+            File.Copy(original, client);
+            File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = \"phoenix\"");
+            File.WriteAllText(Path.Combine(root, "Discord.exe"), "fake launcher");
+            // The old installer used two extra arguments for unattended rollback.
+            if (old.GetType("ReleasePackage") == null)
+            {
+                Call(prior,
+                    app,
+                    "Change",
+                    true,
+                    (Action)(() =>
+                             {}),
+                    false,
+                    null,
+                    null);
+                Call(old.GetType("Updates"), null, "Install", app, args[0]);
+            }
+            else
+            {
+                Call(prior,
+                    app,
+                    "Change",
+                    true,
+                    (Action)(() =>
+                             {}),
+                    false);
+                Call(old.GetType("ReleasePackage"), null, "InstallChecker", app, args[0]);
+            }
+            string expected = (string)Call(prior, app, "Inspect");
+            Check((bool)Call(prior, app, "Installed"), "Installed fixture " + version);
+            string prefs = Path.Combine(temp.FullName, "CordPlus", "settings.ini");
+            File.WriteAllText(prefs, "[Plugins]\r\nmessage_logger=1\r\n");
+            Type after = next.GetType("Phoenix", true);
+            object fresh = Instance(after, root);
+            Check((string)Call(after, fresh, "Inspect") == expected, "New installer recognizes prior image");
+            Call(next.GetType("ReleasePackage"), null, "InstallChecker", fresh, args[1]);
+            int closes = 0;
+            Call(after, fresh, "Change", true, (Action)(() => ++closes), false);
+            Call(after, fresh, "PrepareRemoval");
+            var checker = (string)Call(after, fresh, "Updater", next.GetName().Version);
+            Call(after, fresh, "CleanUpdates", checker);
+            Check(closes == 1 && (bool)Call(after, fresh, "Installed"),
+                "Manually upgraded to " + next.GetName().Version);
+            Check(File.ReadAllText(prefs) == "[Plugins]\r\nmessage_logger=1\r\n" && File.Exists(checker) &&
+                      Directory.GetFiles(Path.GetDirectoryName(checker), "Update-*.exe").Length == 1,
+                "Preserved preferences and kept only the new local checker");
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+}

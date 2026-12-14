@@ -1,0 +1,44 @@
+function Invoke-ManagedTests([string]$Compiler, [hashtable]$Options, [string]$Staged) {
+    $updates = $Options.UpdateTests
+    & $Compiler /target:exe /out:build\UpdateTests.exe @updates tests\UpdateTests.cs
+    if ($LASTEXITCODE) { throw 'Update test compilation failed.' }
+    & .\build\UpdateTests.exe $Staged
+    if ($LASTEXITCODE) { throw 'Update tests failed.' }
+
+    $installer = $Options.Installer
+    & $Compiler /target:exe /main:InstallerTests /out:build\InstallerTests.exe @installer tests\InstallerTests.cs tests\BadgeTests.cs
+    if ($LASTEXITCODE) { throw 'Installer test compilation failed.' }
+    & .\build\InstallerTests.exe $Staged
+    if ($LASTEXITCODE) { throw 'Installer tests failed.' }
+}
+
+function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
+    New-Item -ItemType Directory -Force build\fixture | Out-Null
+    & $Tools.Python tools\catalog.py tests\fixture build\fixture\catalog.inc
+    if ($LASTEXITCODE) { throw 'Fixture catalog failed.' }
+    $flags = @(
+        '/nologo', '/utf-8', '/std:c++17', '/W4', '/WX', '/O2', '/Zl', '/Ibuild\fixture', '/Itests\fixture'
+        '/Fobuild\manager.obj', '/Febuild\manager-test.exe'
+    )
+    & $Tools.Cpp @flags tests\manager.cpp /link /nodefaultlib /entry:main /subsystem:console
+    if ($LASTEXITCODE) { throw 'Manager test compilation failed.' }
+    & .\build\manager-test.exe
+    if ($LASTEXITCODE) { throw "Manager lifecycle failed at line $LASTEXITCODE." }
+    Write-Output 'OK  start, stop, page events, save failure, restore and idempotence'
+
+    Invoke-PluginCompiler -Tools $Tools -Fixture
+    Copy-Item build\settings.obj build\fixture\settings.obj -Force
+    & $Tools.Python tests\catalog_test.py $Phoenix
+    if ($LASTEXITCODE) { throw 'Catalog tests failed.' }
+}
+
+function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Staged, [string]$Phoenix) {
+    Invoke-ManagedTests -Compiler $Tools.Compiler -Options $Options -Staged $Staged
+    Invoke-PluginTests -Tools $Tools -Phoenix $Phoenix
+
+    $files = $Options.FileTests
+    & $Tools.Compiler /target:exe /out:build\FileTests.exe @files tests\FileTests.cs
+    if ($LASTEXITCODE) { throw 'Test compilation failed.' }
+    & .\build\FileTests.exe $Phoenix $Tools.Python
+    if ($LASTEXITCODE) { throw 'Tests failed.' }
+}

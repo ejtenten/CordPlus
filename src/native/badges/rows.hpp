@@ -1,0 +1,39 @@
+#pragma once
+
+#include "../runtime/optional_plugins.hpp"
+
+extern "C" void* WrapMemberName(void*, void*);
+extern "C" void* NewTimeRow();
+extern "C" void* AddTime(void*, void*);
+extern "C" Div* AddName(Div*, Div*, Any*);
+static void addRowBadge(Div*, Word);
+static void* addMemberBadge(void*, Word);
+
+// DmRowItem's optional recipient is also used for the avatar. The channel
+// ID is a different field. Only a one-to-one DM (type 1) has a single user.
+struct DirectItem {
+    Word hasRecipient, recipient;
+    Byte other[0x88 - 16];
+    unsigned short channelType;
+};
+
+extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) {
+    AddName(out, row, name);
+    if (dm && dm->channelType == 1 && dm->hasRecipient == 1) {
+        addDeviceIcons(out, devices(dm->recipient), 16);
+        addRowBadge(out, dm->recipient);
+    }
+    return out;
+}
+
+extern "C" void* MemberName(void* name, void* decoration, Word id) {
+    // The horizontal row already contains the name and any guild tag.
+    // Phoenix wraps it before adding it to the column above the status.
+    return WrapMemberName(addMemberBadge(addIndicators(name, id), id), decoration);
+}
+
+extern "C" void* BeforeTime(void* row, void* time, Word id) {
+    // The alternate header builds the same row inside its time wrapper.
+    if (!row) row = NewTimeRow();
+    return AddTime(addIndicators(row, id), time);
+}

@@ -1,0 +1,46 @@
+# Generated files and local release archives. tools/build/ contains source.
+/build/
+/releases/
+/.work/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.ilk
+*.lib
+*.exp
+*.tmp
+*.bak
+*.cordplus-original
+
+# Signing material and local configuration. src/*Key.txt contains public keys.
+*.enc
+*.dpapi
+*.dpapi.*
+*.pfx
+*.p12
+*.key
+*.pem
+*.snk
+.env
+.env.*
+!.env.example
+settings.ini
+launcher_settings.toml
+
+# Local Python, IDE and OS files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.log
+Thumbs.db
+[Dd]esktop.ini
+.DS_Store
