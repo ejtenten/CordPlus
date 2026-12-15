@@ -14,7 +14,7 @@ internal sealed class DiscordPreview : FrameworkElement
     internal bool HorizontalGuide { get; private set; }
     Point origin;
     Rect initial;
-    bool resizing;
+    bool resizing, selectedFromStrip;
 
     static SolidColorBrush Ink(string hex)
     {
@@ -38,11 +38,23 @@ internal sealed class DiscordPreview : FrameworkElement
         Selected = draft.Pictures.Count > 0 ? draft.Pictures[draft.Pictures.Count - 1] : null;
     }
 
-    internal void Select(Picture item)
+    internal void Select(Picture item, bool fromStrip = false)
     {
         if (IsMouseCaptured) ReleaseMouseCapture();
         Selected = item;
-        if (item != null && draft.Pictures.Remove(item)) draft.Pictures.Add(item);
+        selectedFromStrip = fromStrip;
+        InvalidateVisual();
+        changed();
+    }
+
+    internal void MoveLayer(int target)
+    {
+        int index = draft.Pictures.IndexOf(Selected);
+        if (index < 0) return;
+        target = Math.Max(0, Math.Min(draft.Pictures.Count - 1, target));
+        if (target == index) return;
+        draft.Pictures.RemoveAt(index);
+        draft.Pictures.Insert(target, Selected);
         InvalidateVisual();
         changed();
     }
@@ -72,6 +84,10 @@ internal sealed class DiscordPreview : FrameworkElement
 
     Picture Under(Point point)
     {
+        // A thumbnail can select a completely covered layer. Keep its
+        // handles and drag area reachable without changing paint order.
+        if (selectedFromStrip && Selected != null && Selected.Bounds(RenderSize).Contains(point))
+            return Selected;
         for (int i = draft.Pictures.Count - 1; i >= 0; --i)
             if (draft.Pictures[i].Bounds(RenderSize).Contains(point)) return draft.Pictures[i];
         return null;

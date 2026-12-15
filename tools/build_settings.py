@@ -40,7 +40,7 @@ def ui_changes(image, folder=BUILD):
     code, addresses = link_settings(folder)
     size = (len(code) + 511) & ~511
     if not 0 < size <= STATE - UI:
-        raise ValueError("CordPlus code exceeds the reserved 64 KiB")
+        raise ValueError(f"CordPlus code exceeds the reserved {(STATE - UI) // 1024} KiB")
     callback = addresses.get("CheckPlugin")
     widgets = selected_widgets(addresses)
     changes = {}

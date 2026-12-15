@@ -346,6 +346,15 @@ class SettingsFixture:
             self.observed["painted"] = interact
 
     def observe_dialog(self, name):
+        if name == "Background" and self.read(self.reg(R8), 16) == struct.pack(
+            "<4f", 0.6328125, 0.2890625, 0.453125, 1 / 1024
+        ):
+            style = self.styles[self.reg(D)]
+            assert self.read(style + 0x275, 1) == b"\x01"  # outside the layout flow
+            assert self.length(style, 0x1E8) == self.length(style, 0x1F0) == (0, 2)
+            self.observed["settingsMarker"] = True
+        if name == "SettingsFrame" and self.release:
+            assert self.observed.pop("settingsMarker")
         if name == "GrowModal":
             assert self.reg(D) == 0 and self.reg(R8) == 1 and self.reg(R9) == 8
             assert self.word(self.reg(SP) + 40) == 32

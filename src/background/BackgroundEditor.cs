@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,6 +14,13 @@ internal sealed class BackgroundEditor : Window
     internal readonly DiscordPreview Preview;
     readonly Composition draft;
     readonly Action<Composition> save;
+    const int ThumbnailWidth = 36, ThumbnailGap = 5;
+    readonly Slider opacity;
+    readonly CheckBox sync;
+    readonly TextBlock percent;
+    int startIndex;
+    double startX;
+    bool importing, closed;
 
     T Find<T>(string name) where T : FrameworkElement
     {
@@ -22,6 +30,7 @@ internal sealed class BackgroundEditor : Window
     internal BackgroundEditor(Composition current, double aspect, Action<Composition> commit)
     {
         save = commit;
+        Closed += (s, e) => closed = true;
         draft = current.Copy();
         using (var stream = typeof(BackgroundEditor).Assembly.GetManifestResourceStream("CordPlus.Background"))
             Scene = (Grid)XamlReader.Load(stream);
@@ -45,6 +54,17 @@ internal sealed class BackgroundEditor : Window
         Find<Button>("Cancel").Click += (s, e) => Close();
         Find<Button>("Apply").Click += (s, e) => Apply();
         Find<Button>("Browse").Click += (s, e) => Browse();
+        var strip = Find<StackPanel>("Thumbnails");
+        strip.MouseMove += (s, e) =>
+        {
+            if (!strip.IsMouseCaptured) return;
+            if (e.LeftButton != MouseButtonState.Pressed) strip.ReleaseMouseCapture();
+            else DragThumbnail(e.GetPosition(strip).X);
+        };
+        strip.MouseLeftButtonUp += (s, e) =>
+        {
+            if (strip.IsMouseCaptured) strip.ReleaseMouseCapture();
+        };
         var drop = Find<Grid>("DropArea");
         drop.DragOver += (s, e) =>
         {
@@ -61,13 +81,19 @@ internal sealed class BackgroundEditor : Window
             if (files != null) AddFiles(files);
             e.Handled = true;
         };
-        var opacity = Find<Slider>("OpacityControl");
-        opacity.Value = draft.Opacity * 100;
-        opacity.ValueChanged += (s, e) =>
+        opacity = Find<Slider>("OpacityControl");
+        percent = Find<TextBlock>("Percent");
+        sync = Find<CheckBox>("SyncOpacity");
+        sync.IsChecked = draft.SyncOpacity;
+        sync.Checked += SyncChanged;
+        sync.Unchecked += SyncChanged;
+        Find<Button>("Clear").Click += (s, e) =>
         {
-            draft.Opacity = Math.Round(opacity.Value) / 100;
-            Find<TextBlock>("Percent").Text = Math.Round(opacity.Value) + "%";
-            Preview.InvalidateVisual();
+            draft.Pictures.Clear();
+            draft.Opacity = Composition.DefaultOpacity;
+            Preview.ClearGuides();
+            Preview.Select(null);
+            sync.IsChecked = true;
         };
         KeyDown += (s, e) =>
         {
@@ -75,7 +101,36 @@ internal sealed class BackgroundEditor : Window
             if (e.Key == Key.Delete && !Preview.IsMouseCaptured) Preview.Remove();
         };
         Refresh();
+        if (current.SkippedLargeFiles)
+            Error("Files over 5 MB were skipped. Applying this layout will remove them from your background.");
         FitWindow();
+    }
+
+    void SyncChanged(object sender, RoutedEventArgs e)
+    {
+        draft.SetSync(sync.IsChecked == true, Preview.Selected);
+        RefreshOpacity();
+        Preview.InvalidateVisual();
+    }
+
+    void RefreshOpacity()
+    {
+        opacity.IsEnabled = draft.SyncOpacity || Preview.Selected != null;
+        // Selecting a layer reads its value without writing a new override.
+        opacity.ValueChanged -= OpacityChanged;
+        opacity.Value = Math.Round(draft.OpacityFor(Preview.Selected) * 100);
+        opacity.ValueChanged += OpacityChanged;
+        percent.Text = opacity.IsEnabled ? opacity.Value + "%" : "—";
+    }
+
+    void OpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!opacity.IsEnabled) return;
+        double value = Math.Round(e.NewValue);
+        if (draft.SyncOpacity) draft.Opacity = value / 100;
+        else Preview.Selected.IndividualOpacity = value / 100;
+        percent.Text = value + "%";
+        Preview.InvalidateVisual();
     }
 
     void FitWindow()
@@ -92,38 +147,81 @@ internal sealed class BackgroundEditor : Window
     void Browse()
     {
         var dialog = new OpenFileDialog {
-            Multiselect = true, Title = "Dodaj obrazy do tła",
-            Filter = "Obrazy (*.png, *.jpg, *.jpeg, *.gif, *.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp"
+            Multiselect = true, Title = "Add background images",
+            Filter = "Images (*.png, *.jpg, *.jpeg, *.gif, *.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp"
         };
         if (dialog.ShowDialog(this) == true) AddFiles(dialog.FileNames);
     }
 
-    internal void AddFiles(string[] paths)
+    internal async void AddFiles(string[] paths)
     {
+        if (importing || closed) return;
         string error = null;
         int previous = draft.Pictures.Count;
         foreach (var path in paths)
         {
             if (draft.Pictures.Count == Composition.Limit)
             {
-                error = "Dodano 10 obrazów. Pozostałe pliki pominięto.";
+                error = "You can add up to 10 images. Extra files were skipped.";
                 break;
             }
-            try { draft.Add(path); }
+            try
+            {
+                byte[] bytes;
+                using (var input = File.OpenRead(path))
+                    bytes = Picture.ReadBytes(input, input.Length);
+                if (GifImport.Candidate(bytes))
+                {
+                    importing = true;
+                    Find<Grid>("DropArea").IsEnabled = false;
+                    Find<Button>("Clear").IsEnabled = Find<Button>("Apply").IsEnabled = false;
+                    Find<TextBlock>("UploadLabel").Text = "Optimizing GIF…";
+                    Find<TextBlock>("DropLabel").Text = "";
+                    bytes = await Task.Run(() => GifImport.Compress(bytes));
+                    if (closed) return;
+                }
+                draft.Pictures.Add(new Picture(bytes));
+            }
             catch (Exception ex)
             {
-                error = ex is InvalidDataException ? ex.Message : "Nie można wczytać obrazu. Sprawdź format pliku.";
+                error = ex is InvalidDataException ? ex.Message : "Couldn’t load the image. Choose a PNG, JPG, GIF or BMP file.";
             }
         }
-        if (previous != draft.Pictures.Count) Preview.Select(draft.Pictures[draft.Pictures.Count - 1]);
+        if (importing)
+        {
+            importing = false;
+            Find<Grid>("DropArea").IsEnabled = true;
+            Find<Button>("Clear").IsEnabled = Find<Button>("Apply").IsEnabled = true;
+            Refresh();
+        }
+        if (previous != draft.Pictures.Count && draft.Pictures.Count != 0)
+            Preview.Select(draft.Pictures[draft.Pictures.Count - 1]);
         if (error != null) Error(error);
     }
 
     internal void Error(string text)
     {
-        var message = Find<TextBlock>("Message");
-        message.Foreground = Brushes.LightSalmon;
-        message.Text = text;
+        Find<TextBlock>("Message").Text = text;
+    }
+
+    internal void Advance(long now, ref int wait, bool appliedFrameChanged = false)
+    {
+        if (draft.Advance(now, ref wait) || appliedFrameChanged) Preview.InvalidateVisual();
+    }
+
+    internal void SelectThumbnail(Picture picture, double x)
+    {
+        startIndex = draft.Pictures.IndexOf(picture);
+        startX = x;
+        Preview.Select(picture, true);
+    }
+
+    internal void DragThumbnail(double x)
+    {
+        // Measure from the initial press, even when the strip rebuilds
+        // after a swap. Cross half a slot before changing the order.
+        int offset = (int)Math.Round((x - startX) / (ThumbnailWidth + ThumbnailGap));
+        Preview.MoveLayer(startIndex + offset);
     }
 
     void Refresh()
@@ -132,29 +230,34 @@ internal sealed class BackgroundEditor : Window
         bool full = count == Composition.Limit;
         Find<TextBlock>("Count").Text = count + " / " + Composition.Limit;
         Find<TextBlock>("Empty").Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Find<TextBlock>("Hint").Text = count == 0 ? "Obrazy są przechowywane tylko na tym komputerze." :
-            "Przesuń obraz lub przeciągnij jego prawy dolny róg, aby zmienić rozmiar.";
         Find<Button>("Browse").IsEnabled = !full;
-        Find<TextBlock>("UploadLabel").Text = full ? "Limit 10 obrazów" : "Wybierz obrazy";
-        Find<TextBlock>("DropLabel").Text = full ? " · Usuń obraz, aby dodać kolejny" : " lub upuść je tutaj";
-        Find<TextBlock>("Percent").Text = Math.Round(draft.Opacity * 100) + "%";
-        Find<TextBlock>("Message").Text = "PNG, JPG, GIF (pierwsza klatka) lub BMP  ·  Do 32 MB na plik";
-        Find<TextBlock>("Message").Foreground = Brushes.Silver;
+        Find<TextBlock>("UploadLabel").Text = full ? "10 image limit reached" : "Choose images";
+        Find<TextBlock>("DropLabel").Text = full ? " · Remove an image to add another" : " or drop them here";
+        RefreshOpacity();
+        Find<TextBlock>("Message").Text = "";
         var strip = Find<StackPanel>("Thumbnails");
         strip.Children.Clear();
         foreach (var picture in draft.Pictures)
         {
             var item = new Button {
-                Width = 41, Height = 36, Margin = new Thickness(0, 0, 6, 0),
-                ToolTip = "Wybierz i przenieś na wierzch",
+                Width = ThumbnailWidth, Height = 36, Margin = new Thickness(0, 0, ThumbnailGap, 0),
+                ToolTip = "Click to select. Drag left or right to reorder.",
                 Content = new Border {
-                    Width = 41, Height = 36, CornerRadius = new CornerRadius(6),
+                    Width = ThumbnailWidth, Height = 36, CornerRadius = new CornerRadius(6),
                     BorderThickness = new Thickness(2),
                     BorderBrush = picture == Preview.Selected ? Brushes.LightSteelBlue : Brushes.Transparent,
                     Background = new ImageBrush(picture.Image) { Stretch = Stretch.UniformToFill }
                 }
             };
-            item.Click += (s, e) => Preview.Select(picture);
+            item.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                double x = e.GetPosition(strip).X;
+                // Capture on the stable strip, not a button replaced by Refresh.
+                strip.CaptureMouse();
+                SelectThumbnail(picture, x);
+            };
+            item.Click += (s, e) => Preview.Select(picture, true);
             strip.Children.Add(item);
         }
     }
@@ -164,7 +267,7 @@ internal sealed class BackgroundEditor : Window
         try { save(draft); }
         catch (Exception)
         {
-            Error("Nie udało się zapisać tła. Sprawdź miejsce na dysku i spróbuj ponownie.");
+            Error("Couldn’t save your background. Check your free disk space and try again.");
             return;
         }
         Close();

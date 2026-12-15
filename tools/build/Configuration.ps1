@@ -83,6 +83,7 @@ function Get-CompilationOptions([string]$Compiler) {
         '/resource:src\background\Editor.xaml,CordPlus.Background'
         'src\background\BackgroundEditor.cs', 'src\background\DiscordPreview.cs'
         'src\background\Composition.cs', 'src\background\BackgroundSession.cs'
+        'src\background\GifPlayback.cs', 'src\background\GifImport.cs'
         '/resource:build\Logo.png,CordPlus.Logo', '/resource:assets\Phoenix.jpg,CordPlus.Backdrop'
         'src\installer\Program.cs', 'src\installer\Installer.cs', 'src\installer\Installer.Setup.cs'
         'src\installer\Installer.View.cs', 'src\installer\Installer.Motion.cs'

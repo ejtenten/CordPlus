@@ -20,18 +20,8 @@ static bool setImageBackground(bool enabled) {
     return true;
 }
 
-// The flat optimization omits the quad index in its vertex output. Use the
-// host's general path for these same records while a background is active.
-extern "C" Word GeneralQuads(void*, Word, Word);
-extern "C" Word FlatQuads(void*, Word, Word);
-extern "C" Word BackgroundQuads(void* renderer, Word first, Word count) {
-    if (Badges.view && Badges.view->background && Wallpaper.frame && Wallpaper.frame->width)
-        return GeneralQuads(renderer, first, count);
-    return FlatQuads(renderer, first, count);
-}
-
-extern "C" void PaintBackground(ID3D11DeviceContext** handle, unsigned vertices, unsigned count,
-                                unsigned first, unsigned instance) {
+extern "C" Word BackgroundScene(BackgroundRenderer* renderer, const BackgroundSceneView* scene,
+                                 Byte transparent) {
     auto view = Badges.view;
-    drawWallpaper(handle, vertices, count, first, instance, view ? &view->background : nullptr);
+    return renderWallpaper(renderer, scene, transparent, view && view->background);
 }

@@ -75,6 +75,8 @@ internal static class UpgradePair
             Check((bool)Call(prior, app, "Installed"), "Installed fixture " + version);
             string prefs = Path.Combine(temp.FullName, "CordPlus", "settings.ini");
             File.WriteAllText(prefs, "[Plugins]\r\nmessage_logger=1\r\n");
+            string background = Path.Combine(temp.FullName, "CordPlus", "ImageBackground.cpb");
+            File.WriteAllText(background, "saved layout and image bytes");
             Type after = next.GetType("Phoenix", true);
             object fresh = Instance(after, root);
             Check((string)Call(after, fresh, "Inspect") == expected, "New installer recognizes prior image");
@@ -86,6 +88,7 @@ internal static class UpgradePair
             Call(after, fresh, "CleanUpdates", checker);
             Check(closes == 1 && (bool)Call(after, fresh, "Installed"),
                 "Manually upgraded to " + next.GetName().Version);
+            Check(File.ReadAllText(background) == "saved layout and image bytes", "Preserved saved background");
             Check(File.ReadAllText(prefs) == "[Plugins]\r\nmessage_logger=1\r\n" && File.Exists(checker) &&
                       Directory.GetFiles(Path.GetDirectoryName(checker), "Update-*.exe").Length == 1,
                 "Preserved preferences and kept only the new local checker");

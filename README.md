@@ -1,24 +1,29 @@
-# CordPlus 0.5
+# CordPlus 0.5.5
 
 CordPlus dodaje do ustawień Discord Phoenix dwie karty. **Plugins** zawiera wyszukiwarkę, ulubione i siedem wbudowanych wtyczek. **Settings** pozwala zarządzać odznakami, sprawdzić aktualizację i odinstalować CordPlus. Projekt obsługuje Phoenix 2.0.101321 na Windows x64.
 
 Wtyczki są domyślnie wyłączone. Obie opcje odznak są domyślnie włączone. Przy widocznym statusie i włączonym udostępnianiu klient wysyła do cord.plus tymczasowy skrót identyfikatora konta. Ustawienia są wspólne dla profilu Windows i trafiają do `%LOCALAPPDATA%\CordPlus\settings.ini`.
 
-Zębatka po lewej stronie gwiazdki otwiera ustawienia wtyczki, również gdy wtyczka jest wyłączona. W oknach z przełącznikami każda zmiana zapisuje się od razu w sekcji `[PluginOptions]`. Przycisk **Done** zamyka okno. Wszystkie przełączniki w tych oknach są domyślnie włączone.
+Zębatka po lewej stronie gwiazdki otwiera ustawienia wtyczki, również gdy wtyczka jest wyłączona. W oknach z przyciskiem **Done** każda zmiana zapisuje się od razu w sekcji `[PluginOptions]`. Wszystkie przełączniki w tych oknach są domyślnie włączone. W edytorze **ImageBackground** zmiany zapisuje przycisk **Apply**.
 
 | Wtyczka | Co można ustawić |
 | --- | --- |
 | PlatformIndicators | Ikony urządzeń na liście DM, w profilach, na listach członków serwerów i grup oraz na czacie. Osobna opcja steruje widocznością własnego wskaźnika. |
+| ImageBackground | Położenie i rozmiar do 10 obrazów lub animowanych GIF-ów, kolejność warstw oraz krycie wspólne lub osobne dla każdego obrazu. |
 | SilentTyping | Ukrywanie pisania osobno w DM-ach, grupach i na serwerach. |
 | NoReplyMention | Domyślne wyłączenie wzmianki osobno przy odpowiedzi znajomemu i osobie spoza listy znajomych. |
-| ImageBackground | Położenie i rozmiar do 10 obrazów oraz krycie całego tła. |
 
 ## ImageBackground
 
+Obrazy w głównym oknie Discorda są nakładane na kolor lub gradient motywu. Ustawienia i wyskakujące okna zasłaniają tło tam, gdzie się pojawiają. Pasek nowych wiadomości, przyciski i pole wpisywania zachowują kolory Discorda. Osobne okna zachowują własne tło.
+
 1. W **CordPlus → Plugins** włącz **ImageBackground** i kliknij zębatkę. Osobne okno edytora pokazuje schemat Discorda o proporcjach okna klienta.
-2. Kliknij **Wybierz obrazy** lub przeciągnij pliki na pole pod podglądem. Każdy obraz trafia na środek w największym rozmiarze, który mieści się w całości. Obsługiwane są PNG, JPG, BMP i pierwsza klatka GIF, do 32 MB i 64 megapikseli na plik.
-3. Przesuń obraz, aby wyrównać go do krawędzi okna lub do środka. Turkusowe linie pojawiają się tylko podczas przyciągania do osi. Przeciągnij prawy dolny róg, aby zmienić rozmiar z zachowaniem proporcji. Krzyżyk w lewym górnym rogu usuwa obraz. Miniatura przenosi wybrany obraz na wierzch.
-4. **Zastosuj** zapisuje układ. **Anuluj**, Escape i zamknięcie okna odrzucają zmiany. Możesz przygotować tło przy wyłączonej wtyczce i włączyć je później.
+2. Kliknij **Choose images** lub przeciągnij pliki na pole pod podglądem. Każdy obraz trafia na środek w największym rozmiarze, który mieści się w całości. Obsługiwane są PNG, JPG, BMP i animowane GIF-y, do 5 MB i 64 megapikseli na plik. Edytor ostrzega o pominiętych plikach powyżej 5 MB ze starszych układów.
+3. Przesuń obraz, aby wyrównać go do krawędzi okna lub do środka. Turkusowe linie pojawiają się tylko podczas przyciągania do osi. Przeciągnij prawy dolny róg, aby zmienić rozmiar z zachowaniem proporcji. Krzyżyk w lewym górnym rogu usuwa obraz.
+4. Kliknij miniaturę, aby zaznaczyć warstwę. Przeciągnij miniaturę w lewo lub w prawo, aby zmienić kolejność. Warstwa skrajnie po prawej znajduje się na wierzchu.
+5. Suwak **Opacity** pokazuje 1–100%. Rzeczywiste krycie wynosi połowę wskazania, z minimum 1%. Domyślne 30% odpowiada kryciu 15%. Starsze układy zachowują pozycję suwaka.
+6. Domyślnie **Sync** jest włączony. Wyłącz go, żeby suwakiem zmieniać krycie zaznaczonego obrazu. Po włączeniu **Sync** wszystkie obrazy przyjmą krycie zaznaczonego. Kolejne wyłączenie przywróci indywidualne wartości, również po zapisaniu i ponownym otwarciu układu.
+7. **Clear** usuwa wszystkie obrazy z podglądu, włącza **Sync** i przywraca suwak do 30%. **Apply** zapisuje układ. **Cancel**, Escape i zamknięcie okna odrzucają zmiany. Możesz przygotować tło przy wyłączonej wtyczce i włączyć je później.
 
 Kopie obrazów i układ są w `%LOCALAPPDATA%\CordPlus\ImageBackground.cpb`. Przeniesienie oryginałów nie zmienia tła. Wyłączenie wtyczki zachowuje plik, a odinstalowanie CordPlusa go usuwa.
 

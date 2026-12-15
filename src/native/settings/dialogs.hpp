@@ -2,6 +2,9 @@
 
 #include "uninstall.hpp"
 #include "../runtime/manager.hpp"
+#ifdef CP_IMAGE_BACKGROUND
+#include "../background/scene.hpp"
+#endif
 
 extern "C" {
     void MakeModal(Modal*, SharedString*);
@@ -79,13 +82,37 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
         PromptOpen = 0;
     Prefs.frame = ctx->entity;
     Prefs.generation = ctx->generation;
+#ifndef CP_IMAGE_BACKGROUND
     if (!PromptOpen) return SettingsFrame(out, theme, content);
+#endif
 
     Div frame, center, blocker, scrim;
     stack(&frame, true, 0);
     fullWidth(&frame);
     length(DivStyle(&frame), Style::Height, 1, 2);
+#ifdef CP_IMAGE_BACKGROUND
+    // Mark the start of settings in paint order. The workspace below it
+    // keeps its wallpaper even while the settings layer is animating.
+    Div tag, painted;
+    stack(&tag, false, 0);
+    auto corner = DivStyle(&tag);
+    corner[Style::Position] = Style::Absolute;
+    length(corner, Style::Top, 0);
+    length(corner, Style::Left, 0);
+    length(corner, Style::Width, 2);
+    length(corner, Style::Height, 2);
+    auto tint = settingsMarker();
+    Background(&painted, &tag, &tint);
+    append(&frame, &painted);
+#endif
     PushChild(frame.data + 0x40, content);
+#ifdef CP_IMAGE_BACKGROUND
+    if (!PromptOpen) {
+        Any page;
+        IntoAny(&page, &frame);
+        return SettingsFrame(out, theme, &page);
+    }
+#endif
     stack(&center, true, 0);
     auto style = DivStyle(&center);
     style[Style::Position] = Style::Absolute; // absolute within the settings frame, outside the scroller

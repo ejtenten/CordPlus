@@ -7,9 +7,11 @@ using System.Windows.Media.Imaging;
 
 internal sealed class Picture
 {
-    const int MaxBytes = 32 * 1024 * 1024;
+    internal const int MaxBytes = 5 * 1024 * 1024;
     internal readonly BitmapSource Image;
     internal readonly byte[] Bytes;
+    internal readonly GifPlayback Animation;
+    internal double? IndividualOpacity;
     // Fractions of the free space keep left, right and center anchors stable
     // when the user resizes Discord. Scale is relative to "fit inside".
     internal double X = .5, Y = .5, Scale = 1;
@@ -17,18 +19,25 @@ internal sealed class Picture
     internal Picture(byte[] bytes)
     {
         if (bytes.Length == 0 || bytes.Length > MaxBytes)
-            throw new InvalidDataException("Maksymalny rozmiar pliku to 32 MB.");
+            throw new InvalidDataException("Each file must be 5 MB or smaller.");
+        Bytes = bytes;
+        if (GifImport.IsGif(bytes))
+        {
+            // WIC reads subsequent frames on demand from the original bytes.
+            Animation = new GifPlayback(bytes);
+            Image = Animation.Image;
+            return;
+        }
         using (var stream = new MemoryStream(bytes, false))
         {
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation,
                 BitmapCacheOption.None);
-            if (!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder ||
-                  decoder is BmpBitmapDecoder || decoder is GifBitmapDecoder))
-                throw new InvalidDataException("Wybierz plik PNG, JPG, GIF lub BMP.");
+            if (!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder || decoder is BmpBitmapDecoder))
+                throw new InvalidDataException("Choose a PNG, JPG, GIF or BMP file.");
             BitmapFrame frame = decoder.Frames[0];
             int w = frame.PixelWidth, h = frame.PixelHeight;
             if (w <= 0 || h <= 0 || (long)w * h > 64000000)
-                throw new InvalidDataException("Obraz przekracza 64 megapiksele.");
+                throw new InvalidDataException("This image exceeds 64 megapixels.");
             var bitmap = new BitmapImage();
             stream.Position = 0;
             bitmap.BeginInit();
@@ -44,20 +53,19 @@ internal sealed class Picture
             bitmap.Freeze();
             Image = bitmap;
         }
-        Bytes = bytes;
     }
 
-    internal static Picture Read(Stream stream, long length)
+    internal static byte[] ReadBytes(Stream stream, long length)
     {
         if (length < 1 || length > MaxBytes || length > stream.Length - stream.Position)
-            throw new InvalidDataException("Nieprawidłowy plik lub rozmiar powyżej 32 MB.");
+            throw new InvalidDataException("Choose a valid image up to 5 MB.");
         var data = new byte[(int)length];
         for (int p = 0, n; p < data.Length; p += n)
         {
             n = stream.Read(data, p, data.Length - p);
             if (n == 0) throw new EndOfStreamException();
         }
-        return new Picture(data);
+        return data;
     }
 
     internal Picture Copy()
@@ -118,31 +126,68 @@ internal sealed class Picture
 internal sealed class Composition
 {
     internal const int Limit = 10;
-    const int Magic = 0x01425043; // CPB, format 1
+    internal const double DefaultOpacity = .30;
+    const int SharedFormat = 0x01425043, LayerFormat = 0x02425043;
     internal readonly List<Picture> Pictures = new List<Picture>();
-    internal double Opacity = .38;
+    internal bool SkippedLargeFiles;
+    // Keep the displayed slider fraction in CPB, including older layouts.
+    internal double Opacity = DefaultOpacity;
+    internal bool SyncOpacity { get; private set; }
+
+    internal Composition()
+    {
+        SyncOpacity = true;
+    }
+
+    internal double OpacityFor(Picture picture)
+    {
+        return SyncOpacity || picture == null ? Opacity : picture.IndividualOpacity ?? Opacity;
+    }
+
+    internal void SetSync(bool enabled, Picture selected)
+    {
+        if (enabled == SyncOpacity) return;
+        if (enabled)
+        {
+            // Remember even the untouched layers before changing their shared fallback.
+            foreach (var picture in Pictures)
+                if (!picture.IndividualOpacity.HasValue) picture.IndividualOpacity = Opacity;
+            Opacity = OpacityFor(selected);
+        }
+        SyncOpacity = enabled;
+    }
+
+    internal double EffectiveOpacity(Picture picture = null)
+    {
+        return Math.Max(.01, Math.Min(.5, OpacityFor(picture) / 2));
+    }
 
     internal Composition Copy()
     {
-        var result = new Composition { Opacity = Opacity };
+        var result = new Composition { Opacity = Opacity, SyncOpacity = SyncOpacity };
         foreach (var picture in Pictures) result.Pictures.Add(picture.Copy());
         return result;
     }
 
-    internal void Add(string path)
-    {
-        if (Pictures.Count >= Limit) throw new InvalidOperationException("Możesz dodać do 10 obrazów.");
-        using (var input = File.OpenRead(path))
-        {
-            Pictures.Add(Picture.Read(input, input.Length));
-        }
-    }
-
     internal void Draw(DrawingContext dc, Size area)
     {
-        dc.PushOpacity(Opacity);
-        foreach (var picture in Pictures) dc.DrawImage(picture.Image, picture.Bounds(area));
-        dc.Pop();
+        // Keep the original group opacity for synced layouts, including overlaps.
+        if (SyncOpacity) dc.PushOpacity(EffectiveOpacity());
+        foreach (var picture in Pictures)
+        {
+            if (!SyncOpacity) dc.PushOpacity(EffectiveOpacity(picture));
+            dc.DrawImage(picture.Image, picture.Bounds(area));
+            if (!SyncOpacity) dc.Pop();
+        }
+        if (SyncOpacity) dc.Pop();
+    }
+
+    internal bool Advance(long now, ref int wait)
+    {
+        bool changed = false;
+        foreach (var picture in Pictures)
+            if (picture.Animation != null) changed |= picture.Animation.Advance(now, ref wait);
+        return changed;
     }
 
     static double Fraction(BinaryReader reader)
@@ -160,18 +205,32 @@ internal sealed class Composition
         using (var stream = File.OpenRead(path))
         using (var reader = new BinaryReader(stream))
         {
-            if (reader.ReadInt32() != Magic) throw new InvalidDataException();
+            int format = reader.ReadInt32();
+            if (format != SharedFormat && format != LayerFormat) throw new InvalidDataException();
             int count = reader.ReadByte();
             if (count > Limit) throw new InvalidDataException();
-            result.Opacity = Fraction(reader);
+            result.Opacity = Math.Max(.01, Fraction(reader));
+            if (format == LayerFormat) result.SyncOpacity = reader.ReadBoolean();
             for (int i = 0; i < count; ++i)
             {
                 double x = Fraction(reader), y = Fraction(reader), scale = Fraction(reader);
                 if (scale == 0) throw new InvalidDataException();
-                var picture = Picture.Read(stream, reader.ReadInt32());
+                double individual = format == LayerFormat ? Fraction(reader) : 0;
+                int length = reader.ReadInt32();
+                // Earlier files could contain larger entries. Keep the
+                // other pictures usable and leave the original CPB untouched.
+                if (length > Picture.MaxBytes && length <= 32 * 1024 * 1024 &&
+                    length <= stream.Length - stream.Position)
+                {
+                    stream.Position += length;
+                    result.SkippedLargeFiles = true;
+                    continue;
+                }
+                var picture = new Picture(Picture.ReadBytes(stream, length));
                 picture.X = x;
                 picture.Y = y;
                 picture.Scale = scale;
+                if (individual > 0) picture.IndividualOpacity = Math.Max(.01, individual);
                 result.Pictures.Add(picture);
             }
             if (stream.Position != stream.Length) throw new InvalidDataException();
@@ -191,14 +250,18 @@ internal sealed class Composition
             using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new BinaryWriter(stream))
             {
-                writer.Write(Magic);
+                // Continue writing CPB1 until the layout needs individual opacity.
+                bool layers = !SyncOpacity || Pictures.Exists(p => p.IndividualOpacity.HasValue);
+                writer.Write(layers ? LayerFormat : SharedFormat);
                 writer.Write((byte)Pictures.Count);
                 writer.Write(Opacity);
+                if (layers) writer.Write(SyncOpacity);
                 foreach (var picture in Pictures)
                 {
                     writer.Write(picture.X);
                     writer.Write(picture.Y);
                     writer.Write(picture.Scale);
+                    if (layers) writer.Write(picture.IndividualOpacity ?? 0);
                     writer.Write(picture.Bytes.Length);
                     writer.Write(picture.Bytes);
                 }

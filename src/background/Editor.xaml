@@ -33,18 +33,11 @@
     </Grid.Resources>
     <Border BorderBrush="#46464F" BorderThickness="1" Background="#242429" CornerRadius="18"/>
     <StackPanel Margin="1">
-        <Grid x:Name="Header" Height="69" Background="Transparent">
-            <Border Width="38" Height="38" Background="#393956" CornerRadius="11"
-                    Margin="24,0,0,0" HorizontalAlignment="Left">
-                <Path Data="M3,2 H19 Q21,2 21,4 V18 Q21,20 19,20 H3 Q1,20 1,18 V4 Q1,2 3,2 Z
-                            M1,16 L7,10 L11,14 L15,10 L21,16 M16,7 A1.5,1.5 0 1 1 13,7 A1.5,1.5 0 1 1 16,7"
-                      Stroke="#B8BCFF" StrokeThickness="1.7" StrokeLineJoin="Round"
-                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <TextBlock Text="ImageBackground" Margin="74,0,0,1" VerticalAlignment="Center"
-                       FontSize="21" FontWeight="SemiBold"/>
+        <Grid x:Name="Header" Height="42" Background="Transparent">
+            <TextBlock x:Name="Message" Margin="25,0,60,0" VerticalAlignment="Center"
+                       Foreground="LightSalmon" FontSize="13" TextWrapping="Wrap"/>
             <Button x:Name="CloseEditor" Width="34" Height="34" Margin="0,0,17,0"
-                    HorizontalAlignment="Right" ToolTip="Zamknij" AutomationProperties.Name="Zamknij">
+                    HorizontalAlignment="Right" ToolTip="Close" AutomationProperties.Name="Close">
                 <Path Data="M1,1 L13,13 M13,1 L1,13" Stroke="#C2C2CB" StrokeThickness="2"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
             </Button>
@@ -55,17 +48,18 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock x:Name="Count" FontWeight="SemiBold" Width="57" VerticalAlignment="Center"/>
                 <StackPanel x:Name="Thumbnails" Orientation="Horizontal"/>
-                <TextBlock x:Name="Empty" Text="Dodaj pierwszy obraz poniżej" Foreground="#ADADB8"
+                <TextBlock x:Name="Empty" Text="Add your first image below" Foreground="#ADADB8"
                            VerticalAlignment="Center"/>
             </StackPanel>
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="Krycie" Foreground="#D6D6DF" VerticalAlignment="Center"/>
-                <Slider x:Name="OpacityControl" Minimum="10" Maximum="85" Width="146" Height="26"
+                <TextBlock Text="Opacity" Foreground="#D6D6DF" VerticalAlignment="Center"/>
+                <Slider x:Name="OpacityControl" Minimum="1" Maximum="100" Width="134" Height="26"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
                         SmallChange="1" LargeChange="5" Margin="12,0,6,0" VerticalAlignment="Center"
-                        AutomationProperties.Name="Krycie tła" IsMoveToPointEnabled="True">
+                        AutomationProperties.Name="Background opacity" IsMoveToPointEnabled="True">
                     <Slider.Template>
                         <ControlTemplate TargetType="Slider">
-                            <Grid Background="Transparent">
+                            <Grid x:Name="SliderBody" Background="Transparent">
                                 <Border Background="#50505A" Height="5" CornerRadius="3"/>
                                 <Track x:Name="PART_Track">
                                     <Track.DecreaseRepeatButton>
@@ -93,35 +87,66 @@
                                     </Track.IncreaseRepeatButton>
                                 </Track>
                             </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="SliderBody" Property="Opacity" Value=".4"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Slider.Template>
                 </Slider>
                 <TextBlock x:Name="Percent" Width="39" TextAlignment="Right" VerticalAlignment="Center"/>
+                <CheckBox x:Name="SyncOpacity" VerticalAlignment="Center" Margin="16,0,0,0"
+                          Foreground="#D6D6DF" Cursor="Hand" Content="Sync"
+                          AutomationProperties.Name="Sync opacity across images"
+                          ToolTip="Use one opacity for all images">
+                    <CheckBox.Template>
+                        <ControlTemplate TargetType="CheckBox">
+                            <StackPanel Orientation="Horizontal" Background="Transparent" Height="32">
+                                <ContentPresenter VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <Border x:Name="Switch" Background="#60616C" CornerRadius="10"
+                                        Width="34" Height="20" Padding="3" VerticalAlignment="Center">
+                                    <Ellipse x:Name="Knob" Fill="White" Width="14" Height="14"
+                                             HorizontalAlignment="Left"/>
+                                </Border>
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Switch" Property="Background" Value="#5865F2"/>
+                                    <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </CheckBox.Template>
+                </CheckBox>
             </StackPanel>
         </Grid>
-        <Grid Height="64" Margin="25,0" x:Name="DropArea" AllowDrop="True" Background="Transparent">
+        <Grid Height="64" Margin="25,0,25,20" x:Name="DropArea" AllowDrop="True" Background="Transparent">
             <Rectangle x:Name="DropFrame" Fill="#2D2D3C" Stroke="#8389DB" StrokeThickness="1.5"
                        StrokeDashArray="5,4" RadiusX="10" RadiusY="10"/>
-            <Button x:Name="Browse" AutomationProperties.Name="Dodaj obrazy">
+            <Button x:Name="Browse" AutomationProperties.Name="Add images"
+                    ToolTip="PNG, JPG, BMP or GIF · Up to 5 MB per file">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="M10,14 V1 M4,7 L10,1 L16,7 M1,13 V17 Q1,19 3,19 H17 Q19,19 19,17 V13"
                           Stroke="#B6BBFF" StrokeThickness="1.8" StrokeStartLineCap="Round"
                           StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,12,0"/>
-                    <TextBlock x:Name="UploadLabel" Foreground="#BCBFFF" Text="Wybierz obrazy" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="UploadLabel" Foreground="#BCBFFF" Text="Choose images" VerticalAlignment="Center"/>
                     <TextBlock x:Name="DropLabel" Foreground="#CCCCD9" FontWeight="Normal"
-                               Text=" lub upuść je tutaj" VerticalAlignment="Center"/>
+                               Text=" or drop them here" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
         </Grid>
-        <TextBlock x:Name="Message" Margin="25,9,25,17" TextAlignment="Center" Foreground="#B6B6C2"
-                   FontSize="13" TextWrapping="Wrap"/>
         <Border Background="#1E1E23" CornerRadius="0,0,17,17" Padding="24,16">
             <Grid>
-                <TextBlock x:Name="Hint" VerticalAlignment="Center" FontSize="13" Foreground="#BDBDC9"/>
+                <Button x:Name="Clear" Width="105" Height="37" HorizontalAlignment="Left"
+                        Background="#C73548" Content="Clear"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="Cancel" Width="92" Height="37" Content="Anuluj"/>
+                    <Button x:Name="Cancel" Width="92" Height="37" Content="Cancel"/>
                     <Button x:Name="Apply" Width="113" Height="37" Margin="10,0,0,0" Background="#5865F2"
-                            Content="Zastosuj"/>
+                            Content="Apply"/>
                 </StackPanel>
             </Grid>
         </Border>

@@ -19,7 +19,7 @@ function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
     if ($LASTEXITCODE) { throw 'Background test compilation failed.' }
     & .\build\background-test.exe $Phoenix
     if ($LASTEXITCODE) { throw "Background rendering failed at line $LASTEXITCODE." }
-    Write-Output 'OK  D3D11 WARP with Phoenix quads, state restoration and disabling'
+    Write-Output 'OK  D3D11 WARP, stacked gradients, native banners, tiles, wallpaper behind settings and popups, state restoration'
 
     New-Item -ItemType Directory -Force build\fixture | Out-Null
     & $Tools.Python tools\catalog.py tests\fixture build\fixture\catalog.inc

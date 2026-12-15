@@ -49,7 +49,7 @@ def verify_composer(vm):
     vm.write(channel_table - 16, struct.pack("<Q", channel))
     vm.write(friend_table - 128, struct.pack("<Q", user))
     for on in (0, 1, 0):
-        vm.toggle(3, on)
+        vm.toggle(4, on)
         for mask in range(4):
             vm.option("friends", mask & 1)
             vm.option("strangers", mask >> 1)
@@ -63,7 +63,7 @@ def verify_composer(vm):
                     hide = on and mask & (1 if kind == 1 else 2)
                     assert vm.reg(R13) & 255 == (mention and not hide) and vm.reg(A) & 255 == 73
                     assert vm.word(lock) == 0
-        vm.toggle(2, on)
+        vm.toggle(3, on)
         for mask in range(8):
             for bit, key in enumerate(("direct", "groups", "servers")):
                 vm.option(key, (mask >> bit) & 1)
@@ -87,20 +87,31 @@ def verify_background(vm):
     badges = vm.base + vm.symbols["Badges"]
     gpu = vm.base + vm.symbols["Wallpaper"]
     view, frame = 0x11C000, 0x11D000
+    renderer, scene = 0x11E000, 0x11D100
+    vm.write(renderer, bytes(0x15B8))
+    vm.write(scene + 0x6C8, bytes(16))
+    assert "OpenUserSettings" not in vm.symbols
     vm.write(view, bytes(80))
-    vm.write(badges, struct.pack("<Q", view))
+    vm.write(badges, struct.pack("<3Q", view, 0, vm.clock))
     vm.write(gpu, struct.pack("<Q", frame))
     for on, width in ((0, 0), (1, 0), (1, 1280), (0, 1280)):
-        vm.write(frame, struct.pack("<QII", 2, width, 720))
-        vm.toggle(6, on)
+        vm.write(frame, struct.pack("<QIIQ", 2, width, 720, 42))
+        vm.toggle(2, on)
         assert vm.word(view + 72) == on << 32
-        expected = "GeneralQuads" if on and width else "FlatQuads"
-        for site in (0xEDCDB7B, 0xEE1EC87):
-            vm.put(C, 0x110000)
-            vm.put(D, 12)
-            vm.put(R8, 24)
-            vm.invoke(site, vm.base + vm.symbols[expected], 0x10FE00)
-            assert (vm.reg(C), vm.reg(D), vm.reg(R8)) == (0x110000, 12, 24)
+        # A missing GPU context and a secondary window both use native drawing.
+        for window in (42, 43):
+            vm.write(renderer + 0x1540, struct.pack("<QQ", window, 1))
+            vm.put(C, renderer)
+            vm.put(D, scene)
+            vm.put(R8, 1)
+            vm.events = []
+            vm.invoke(0xEDF4D1E, vm.base + 0xEDF4D23, 0x10FE00)
+            assert vm.events == [(renderer, scene, 1, 0)] and vm.reg(A) == 17
+        vm.put(C, renderer)
+        vm.put(D, 12)
+        vm.put(R8, 24)
+        vm.invoke(0xEDCDEAB, vm.base + vm.symbols["GeneralQuads"], 0x10FE00)
+        assert (vm.reg(C), vm.reg(D), vm.reg(R8)) == (renderer, 12, 24)
         for site in (0xEE1D7CD, 0xEE1E925):
             vm.put(C, 0x110000)
             vm.put(D, 4)
@@ -108,9 +119,9 @@ def verify_background(vm):
             vm.put(R9, 0)
             vm.invoke(site, vm.base + vm.symbols["DrawQuads"], 0x10FE00)
             assert (vm.reg(C), vm.reg(D), vm.reg(R8), vm.reg(R9)) == (0x110000, 4, 3, 0)
-    vm.write(badges, bytes(8))
+    vm.write(badges, bytes(24))
     vm.write(gpu, bytes(8))
-    print("OK  ImageBackground switch, empty background and quad routing")
+    print("OK  ImageBackground switch, native settings action, secondary window and quad routing")
 
 
 def verify_features(image):

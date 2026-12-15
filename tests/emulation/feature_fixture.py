@@ -240,6 +240,10 @@ class FeatureFixture:
             pass
         elif self.testing_dm and self.sidebar_service(address):
             pass
+        elif address == self.base + self.symbols["RenderScene"]:
+            mode = self.read(self.reg(C) + 0x1428, 1)[0]
+            self.events.append((self.reg(C), self.reg(D), self.reg(R8) & 255, mode))
+            self.put(A, 17)
         elif address == self.base + self.symbols["NewTimeRow"]:
             self.put(A, self.row(self.time_row))
         elif self.testing_composer and address == self.base + 0x1BF7B0:

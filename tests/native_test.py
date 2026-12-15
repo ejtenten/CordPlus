@@ -57,18 +57,18 @@ def verify_grid(vm):
     names = [
         b"MessageLogger",
         b"PlatformIndicators",
+        b"ImageBackground",
         b"SilentTyping",
         b"NoReplyMention",
         b"ImageZoom",
         b"BetterTimestamps",
-        b"ImageBackground",
     ]
     default, fav, custom = b"CordPlus Plugins", b"Favorites", b"Custom Plugins"
     soon, empty = b"Coming soon! ;p", b"No plugins found"
     assert vm.layout == [default, *names, custom, soon]
     assert [icon for icon in vm.observed["icons"] if icon != b"icons/Settings.svg"][::2] == [
         b"icons/" + x + b".svg"
-        for x in [b"Chat", b"LaptopPhone", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock", b"Image"]
+        for x in [b"Chat", b"LaptopPhone", b"Image", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock"]
     ]
 
     def search(query=b""):
@@ -82,20 +82,20 @@ def verify_grid(vm):
         search()
 
     keys = list(vm.stars)
-    assert list(vm.gears) == keys[1:4] + [keys[6]]
-    star(keys[4])
+    assert list(vm.gears) == keys[1:5]
+    star(keys[5])
     vm.check_layout([1, 2, 2, 2])
     star(keys[0])
     vm.check_layout([2, 2, 2, 1])
-    assert vm.layout == [fav, names[0], names[4], default, *names[1:4], *names[5:], custom, soon]
+    assert vm.layout == [fav, names[0], names[5], default, *names[1:5], names[6], custom, soon]
     search(b"ZOOM")
     vm.check_layout([1])
     assert not vm.gears
-    assert vm.layout == [fav, names[4], default, empty, custom, empty]
+    assert vm.layout == [fav, names[5], default, empty, custom, empty]
     search(b"wHEn RePLying")  # description only
     vm.check_layout([1])
-    assert list(vm.gears) == [keys[3]]
-    assert vm.layout == [fav, empty, default, names[3], custom, empty]
+    assert list(vm.gears) == [keys[4]]
+    assert vm.layout == [fav, empty, default, names[4], custom, empty]
     search(b"unmatched")
     vm.check_layout([])
     assert vm.layout == [fav, empty, default, empty, custom, empty]
@@ -104,7 +104,7 @@ def verify_grid(vm):
         if key not in vm.favorites:
             star(key)
     assert vm.layout == [fav, *names, default, empty, custom, soon]
-    assert list(vm.gears) == keys[1:4] + [keys[6]]
+    assert list(vm.gears) == keys[1:5]
     for key in keys:
         star(key)
     assert vm.layout == [default, *names, custom, soon]

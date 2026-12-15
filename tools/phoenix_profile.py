@@ -3,7 +3,7 @@
 VERSION = "2.0.101321"
 ORIGINAL = "fac6bd3e5632a0a7f4cd810a9b1db23590eda81123a78bdd0446c4794746d1bc"
 UI = 0x1DF38000
-STATE = UI + 0x10000
+STATE = UI + 0x14000
 STATE_SIZE = 0x121000
 END_OF_SECTIONS = 0x1DF27C00
 CF_TABLE = 0x178E4F5C - 0xC00
@@ -94,7 +94,8 @@ SETTINGS = {
     "DivStyle": 0x9E02830,
     "Background": 0x9A427C0,
     "DrawQuads": 0xFB7B012,
-    "FlatQuads": 0xEDC5070,
+    "RenderScene": 0xEDEB720,
+    "InvalidateScene": 0x9B8F5D0,
     "GeneralQuads": 0xEDC2BD0,
     "MakeStyle": 0x9E09EA0,
     "StyleBackground": 0x9A43740,
@@ -212,12 +213,13 @@ def selected_widgets(addresses):
     """Select the catalog-dependent subset without mutating the shared tuple."""
     widgets = WIDGETS
     if "PaintBackground" in addresses:
-        # GPUI regular and layered quad batches share the same vertex layout.
+        # Select the main window at scene submission. Only the original,
+        # unmerged quad path has a 1:1 mapping to the submitted scene.
         widgets += (
+            (0xEDF4D1E, "e8fd69ffff", "BackgroundScene"),
+            (0xEDCDEAB, "e8204dffff", "BackgroundQuads"),
             (0xEE1D7CD, "e840d8d500", "PaintBackground"),
             (0xEE1E925, "e8e8c6d500", "PaintBackground"),
-            (0xEDCDB7B, "e8f074ffff", "BackgroundQuads"),
-            (0xEE1EC87, "e8e463faff", "BackgroundQuads"),
         )
     if "MessageClock" in addresses:
         widgets += (
