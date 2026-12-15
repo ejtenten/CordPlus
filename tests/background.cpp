@@ -90,6 +90,40 @@ int wmain(int argc, wchar_t** argv) {
     q.mask[3] = 1376;
     for (float& radius : q.radii) radius = 8;
     CHECK(!wide.panel(q));
+
+    PanelQuad panels[7] = {};
+    for (auto& box : panels) {
+        box.width = 2090;
+        box.height = 1376;
+        box.color.a = 1;
+    }
+    panels[1].y = 40;
+    panels[1].width = 68;
+    panels[2].x = 68;
+    panels[2].width = 370;
+    panels[2].y = 40;
+    panels[3].mask[0] = 438;
+    panels[3].mask[2] = 1652;
+    panels[3].fill = 1;
+    panels[4].x = 1760;
+    panels[4].width = 330;
+    panels[4].y = 102;
+    panels[5].color = settingsMarker();
+    panels[6].width = 40; // Settings sidebar must not change the workspace.
+    BackgroundSceneView workspace = {};
+    workspace.quads = panels;
+    workspace.count = 7;
+    PreviewMetrics metrics = {};
+    CHECK(wide.measure(workspace, 42, metrics));
+    CHECK(metrics.revision == 2 && metrics.window == 42 && metrics.servers == 68 &&
+          metrics.chat == 438 && metrics.members == 1760 && metrics.top == 40 && metrics.header == 102);
+    workspace.count = 4;
+    panels[2].width = 250;
+    panels[3].mask[0] = 318;
+    panels[3].mask[2] = 1772;
+    CHECK(wide.measure(workspace, 42, metrics) && metrics.members == 2090 && metrics.chat == 318);
+    workspace.count = 1;
+    CHECK(!wide.measure(workspace, 42, metrics) && metrics.revision == 4 && metrics.chat == 318);
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     CHECK(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,
@@ -291,43 +325,15 @@ int wmain(int argc, wchar_t** argv) {
         context->PSGetConstantBuffers(5, 1, &saved);
         CHECK(restored.Get() == native && resource.Get() == quads.Get() && saved.Get() == globals.Get());
     }
-    CHECK(invalidations == 5 && !Wallpaper.texture && !Wallpaper.spare && !Wallpaper.shader && !Wallpaper.dimensions);
-
-    // Alternate GIF frames without reallocating per tick or displaying a
-    // partial publication. Verify content on the actual D3D11 textures.
-    frame.width = frame.height = 4;
-    ID3D11ShaderResourceView* views[2] = {};
-    for (unsigned i = 0; i < 12; ++i) {
-        frame.revision = 11 + i * 2;
-        frame.pixels[2] = Byte(i + 60);
-        if (i) {
-            CHECK(uploadWallpaper(context.Get(), &frame, renderer.size));
-            CHECK(Wallpaper.texture == views[(i - 1) % 2]);
-        }
-        ++frame.revision;
-        CHECK(uploadWallpaper(context.Get(), &frame, renderer.size));
-        if (i < 2) views[i] = Wallpaper.texture;
-        else CHECK(Wallpaper.texture == views[i % 2]);
-        ComPtr<ID3D11Resource> resource;
-        Wallpaper.texture->GetResource(&resource);
-        D3D11_TEXTURE2D_DESC read = {4, 4, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0},
-                                    D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0};
-        ComPtr<ID3D11Texture2D> copy;
-        CHECK(SUCCEEDED(device->CreateTexture2D(&read, nullptr, &copy)));
-        context->CopyResource(copy.Get(), resource.Get());
-        D3D11_MAPPED_SUBRESOURCE mapped;
-        CHECK(SUCCEEDED(context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &mapped)));
-        CHECK(static_cast<Byte*>(mapped.pData)[2] == i + 60);
-        context->Unmap(copy.Get(), 0);
-    }
-    CHECK(views[0] != views[1]);
-    resetWallpaper();
+    CHECK(invalidations == 5 && !Wallpaper.texture && !Wallpaper.shader && !Wallpaper.dimensions);
+    params[4] = params[5] = viewport.Width = viewport.Height = 128;
+    context->RSSetViewports(1, &viewport);
 
     // Compare with a stock render at every pixel. Stack gradients with
     // transparent ends, a translucent left pane and native foreground UI.
     // Run both shader paths and a dirty tile inside a wide desktop.
     static Byte reference[128][128][4];
-    static const Byte photo[] = {93, 58, 25, 108}; // slider 85%, actual opacity 42.5%
+    static const Byte photo[] = {65, 41, 18, 77}; // slider 100%, actual opacity 30%
     frame.width = 8;
     frame.height = 4;
     for (unsigned i = 0; i < 32; ++i) {

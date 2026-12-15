@@ -23,5 +23,16 @@ static bool setImageBackground(bool enabled) {
 extern "C" Word BackgroundScene(BackgroundRenderer* renderer, const BackgroundSceneView* scene,
                                  Byte transparent) {
     auto view = Badges.view;
+    if (view && renderer->window) {
+        auto& preview = view->preview;
+        // Keep a recent workspace if settings later cover the whole scene.
+        // Track divider moves immediately while editing, even if disabled.
+        bool editing = preview.target == renderer->window;
+        if (editing || (view->background && Wallpaper.frame && Wallpaper.frame->window == renderer->window &&
+                        Badges.tick && Badges.tick() >= Wallpaper.nextMeasurement)) {
+            renderer->size.measure(*scene, renderer->window, preview);
+            if (!editing) Wallpaper.nextMeasurement = Badges.tick() + 500;
+        }
+    }
     return renderWallpaper(renderer, scene, transparent, view && view->background);
 }

@@ -1,13 +1,17 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 internal static class BackgroundTests
 {
+    static readonly ClientLayout Desktop = ClientLayout.Estimate(new Size(1920, 1080), 1);
+
     [STAThread]
     static void Main()
     {
@@ -42,78 +46,163 @@ internal static class BackgroundTests
         ((Button)editor.Scene.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
-    static void CheckGif(string path)
+    static void CheckPanels(string path)
     {
-        // 3x1, red base, blue middle (restore previous), green right
-        // (clear to transparent), then blue left plus transparent middle.
-        byte[] gif = {
-            71,73,70,56,57,97,3,0,1,0,241,0,0,0,0,0,255,0,0,0,0,255,0,255,0,
-            33,249,4,5,4,0,0,0,44,0,0,0,0,3,0,1,0,0,2,3,12,195,20,0,
-            33,249,4,13,7,0,0,0,44,1,0,0,0,1,0,1,0,0,2,2,84,1,0,
-            33,249,4,9,5,0,0,0,44,2,0,0,0,1,0,1,0,0,2,2,92,1,0,
-            33,249,4,5,4,0,0,0,44,0,0,0,0,2,0,1,0,0,2,2,20,81,0,59
+        var client = new Size(2090, 1376);
+        var window = new IntPtr(42);
+        ClientLayout panels;
+        using (var file = MemoryMappedFile.CreateNew(null, BadgeView.Capacity))
+        using (var view = file.CreateViewAccessor())
+        {
+            const int pos = 80 + 24 * 4096;
+            view.Write(pos + 8, 1L);
+            view.Write(pos + 16, window.ToInt64());
+            view.Write(pos + 24, 2090);
+            view.Write(pos + 28, 1376);
+            view.Write(pos + 32, 68f);
+            view.Write(pos + 36, 438f);
+            view.Write(pos + 40, 1760f);
+            view.Write(pos + 44, 40f);
+            view.Write(pos + 48, 102f);
+            Check(!ClientLayout.TryRead(view, window, client, out panels), "Reject torn panel measurements");
+            view.Write(pos + 8, 2L);
+            Check(!ClientLayout.TryRead(view, new IntPtr(43), client, out panels) &&
+                  !ClientLayout.TryRead(view, window, Desktop.Size, out panels), "Ignore other windows and old sizes");
+            Check(ClientLayout.TryRead(view, window, new Size(1045, 688), out panels) &&
+                panels.Chat == 438 && panels.Members == 1760 && panels.Top == 40 && panels.Header == 102,
+                "Panel edges in renderer pixels on a scaled monitor");
+        }
+        var editor = new BackgroundEditor(new Composition(), Desktop, value => value.Save(path));
+        editor.SetClientLayout(panels);
+        Render(editor, "panels");
+        var preview = editor.Preview;
+        var area = preview.RenderSize;
+        Check(Math.Abs(area.Width / area.Height - client.Width / client.Height) < .00001 &&
+            ((TextBlock)editor.Scene.FindName("Estimate")).Visibility == Visibility.Collapsed, "Live preview aspect");
+        editor.AddFiles(new[] { "assets/Phoenix.jpg" });
+        var image = preview.Selected;
+        image.X = image.Y = 0;
+        var start = image.Bounds(area);
+        double rail = area.Width * 68 / client.Width;
+        preview.Drag(start, new Vector(rail + 2 - start.Width, 0), true);
+        Check(Math.Abs(image.Bounds(area).Right - rail - 2) < .001, "No automatic snap to panels");
+        preview.Drag(start, new Vector(rail - start.Width, area.Height - start.Height), true);
+        Render(editor, "rail");
+        Click(editor, "Apply");
+        var saved = Composition.Load(path);
+        Check(Math.Abs(saved.Pictures[0].Bounds(client).Right - 68) < .001, "Exact narrow rail after Apply");
+        using (var file = MemoryMappedFile.CreateNew(null, BackgroundSession.Capacity))
+        using (var view = file.CreateViewAccessor())
+        {
+            BackgroundSession.Publish(view, saved, client, window);
+            int edge = BackgroundSession.Header + 4 * (688 * 2090 + 68) + 3;
+            Check(view.ReadByte(edge - 4) > 0 && view.ReadByte(edge) == 0, "Wallpaper ends at server divider");
+        }
+        editor = new BackgroundEditor(saved, panels, value => { throw new IOException(); });
+        panels.Members = client.Width;
+        panels.Chat = 340;
+        editor.SetClientLayout(panels);
+        Render(editor, "no-members");
+        Check(editor.Preview.Client.Members == 2090 && editor.Preview.Client.Chat == 340,
+            "Update columns without resizing window");
+        bool closed = false;
+        editor.Closed += (s, e) => closed = true;
+        Click(editor, "Apply");
+        Check(!closed && ((TextBlock)editor.Scene.FindName("Message")).Text.Length > 0,
+            "Failed Apply leaves the editor open");
+        Click(editor, "Cancel");
+    }
+
+    static void CheckApplyWindow()
+    {
+        var owner = new Window {
+            ShowInTaskbar = false, ShowActivated = false, Opacity = 0,
+            WindowStyle = WindowStyle.None, AllowsTransparency = true,
+            Width = 200, Height = 200
         };
-        string upload = path + ".gif";
+        owner.Show();
         try
         {
-            File.WriteAllBytes(upload, gif);
-            using (var file = File.OpenWrite(upload)) file.SetLength(5 * 1024 * 1024 + 1);
-            var editor = new BackgroundEditor(new Composition(), 16.0 / 9, value => value.Save(path));
-            editor.AddFiles(new[] { upload });
-            Check(editor.Preview.Selected == null &&
-                ((TextBlock)editor.Scene.FindName("Message")).Text.Contains("5 MB"), "GIF over 5 MB");
-            using (var file = File.OpenWrite(upload)) file.SetLength(5 * 1024 * 1024);
-            editor.AddFiles(new[] { upload });
-            Check(editor.Preview.Selected != null, "Exactly 5 MB is allowed");
-            Click(editor, "Clear");
-            File.WriteAllBytes(upload, gif);
-            editor.AddFiles(new[] { upload });
-            int wait = 160;
-            editor.Advance(0, ref wait);
-            Check(wait == 40, "GIF first delay");
-            editor.Advance(40, ref wait);
-            var pixels = new int[3];
-            editor.Preview.Selected.Image.CopyPixels(pixels, 12, 0);
-            Check(pixels[1] == unchecked((int)0xff0000ff), "GIF preview advances");
-            Click(editor, "Apply");
-            File.Delete(upload);
-            var layout = Composition.Load(path);
-            Check(layout.Pictures[0].Bytes.Length == gif.Length, "Preserve GIF bytes");
-            int red = unchecked((int)0xffff0000), green = unchecked((int)0xff00ff00);
-            int blue = unchecked((int)0xff0000ff);
-            var expected = new[] {
-                new[] {red, red, red}, new[] {red, blue, red},
-                new[] {red, red, green}, new[] {blue, red, 0}, new[] {red, red, red}
-            };
-            int[] deadlines = {0, 40, 110, 160, 200};
-            using (var memory = MemoryMappedFile.CreateNew(null, BackgroundSession.Capacity))
-            using (var view = memory.CreateViewAccessor())
+            foreach (var state in new[] { WindowState.Normal, WindowState.Maximized })
             {
-                RenderTargetBitmap surface = null;
-                for (int i = 0; i < deadlines.Length; i++)
-                {
-                    wait = 160;
-                    if (i > 0) Check(!layout.Advance(deadlines[i] - 1, ref wait) && wait == 1, "Early GIF tick");
-                    Check(layout.Advance(deadlines[i], ref wait) == (i > 0), "GIF deadline " + i);
-                    layout.Pictures[0].Image.CopyPixels(pixels, 12, 0);
-                    var last = surface;
-                    BackgroundSession.Publish(view, layout, new Size(3, 1), new IntPtr(42), ref surface);
-                    Check((last == null || last == surface) && view.ReadInt64(0) == 2 * (i + 1),
-                          "Reuse animated render target and publish complete frames");
-                    for (int x = 0; x < 3; x++)
-                    {
-                        Check(pixels[x] == expected[i][x], "GIF composite " + i + " pixel " + x);
-                        for (int c = 0; c < 4; c++)
-                        {
-                            int channel = (pixels[x] >> (8 * c)) & 255;
-                            int actual = view.ReadByte(BackgroundSession.Header + 4 * x + c);
-                            Check(Math.Abs(actual - channel * .15) <= 1, "Published GIF opacity and disposal");
-                        }
-                    }
-                }
+                owner.WindowState = state;
+                bool saved = false;
+                var editor = new BackgroundEditor(new Composition(), Desktop, value => saved = true) {
+                    ShowActivated = false, Opacity = 0
+                };
+                new WindowInteropHelper(editor).Owner = new WindowInteropHelper(owner).Handle;
+                editor.Show();
+                Click(editor, "Apply");
+                Check(saved && !editor.IsVisible && owner.IsVisible && owner.WindowState == state,
+                    "Apply preserves the owner window state");
             }
         }
+        finally { owner.Close(); }
+    }
+
+    static byte[] Sample(BitmapEncoder encoder)
+    {
+        var pixel = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr24, null, new byte[3], 3);
+        encoder.Frames.Add(BitmapFrame.Create(pixel));
+        using (var stream = new MemoryStream())
+        {
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
+    }
+
+    static void CheckJpegMetadata(string path)
+    {
+        // A valid JPEG with an EXIF marker but an empty TIFF header.
+        byte[] jpeg = Sample(new JpegBitmapEncoder());
+        byte[] marker = { 0xff, 0xe1, 0, 52, (byte)'E', (byte)'x', (byte)'i', (byte)'f' };
+        int markerSize = marker[3] + 2;
+        byte[] photo = new byte[jpeg.Length + markerSize];
+        Array.Copy(jpeg, photo, 2);
+        Array.Copy(marker, 0, photo, 2, marker.Length);
+        Array.Copy(jpeg, 2, photo, 2 + markerSize, jpeg.Length - 2);
+
+        string upload = path + ".jpg";
+        try
+        {
+            File.WriteAllBytes(upload, photo);
+            var editor = new BackgroundEditor(new Composition(), Desktop, value => value.Save(path));
+            editor.AddFiles(new[] { upload });
+            Check(editor.Preview.Selected != null && ((TextBlock)editor.Scene.FindName("Message")).Text == "",
+                "Import JPEG with unreadable EXIF metadata");
+            Click(editor, "Apply");
+            var saved = Composition.Load(path);
+            Check(saved.Pictures.Count == 1 && saved.Pictures[0].Image.PixelWidth == 1 &&
+                  saved.Pictures[0].Bytes.SequenceEqual(photo),
+                  "Reopen JPEG without rewriting the original bytes");
+        }
         finally { if (File.Exists(upload)) File.Delete(upload); }
+    }
+
+    static void CheckFormats(string path)
+    {
+        string upload = path + ".bmp";
+        var editor = new BackgroundEditor(new Composition(), Desktop, value => value.Save(path));
+        var message = (TextBlock)editor.Scene.FindName("Message");
+        try
+        {
+            File.WriteAllBytes(upload, Sample(new TiffBitmapEncoder()));
+            editor.AddFiles(new[] { upload });
+            Check(editor.Preview.Selected == null && message.Text.Contains("PNG, JPG or BMP"),
+                "Reject unsupported content even with a supported extension");
+            File.WriteAllBytes(upload, Sample(new BmpBitmapEncoder()));
+            using (var file = File.OpenWrite(upload)) file.SetLength(Picture.MaxBytes + 1);
+            editor.AddFiles(new[] { upload });
+            Check(editor.Preview.Selected == null && message.Text.Contains("5 MB"), "Reject oversized uploads");
+            using (var file = File.OpenWrite(upload)) file.SetLength(Picture.MaxBytes);
+            editor.AddFiles(new[] { upload });
+            Check(editor.Preview.Selected != null && message.Text.Length == 0, "Accept BMP at exactly 5 MB");
+        }
+        finally
+        {
+            Click(editor, "Cancel");
+            if (File.Exists(upload)) File.Delete(upload);
+        }
     }
 
     static void CheckLegacy(string path)
@@ -123,26 +212,29 @@ internal static class BackgroundTests
         using (var writer = new BinaryWriter(stream))
         {
             writer.Write(0x01425043);
-            writer.Write((byte)2);
+            writer.Write((byte)3);
             writer.Write(.85);
-            foreach (int length in new[] { Picture.MaxBytes + 1, image.Length })
+            foreach (var bytes in new[] { new byte[Picture.MaxBytes + 1], Sample(new TiffBitmapEncoder()), image })
             {
                 writer.Write(.5);
                 writer.Write(.5);
                 writer.Write(1.0);
-                writer.Write(length);
-                writer.Write(image);
-                stream.Position += length - image.Length;
+                writer.Write(bytes.Length);
+                writer.Write(bytes);
             }
         }
         var layout = Composition.Load(path);
-        Check(layout.SkippedLargeFiles && layout.Pictures.Count == 1 && layout.SyncOpacity &&
-              layout.EffectiveOpacity(layout.Pictures[0]) == .425,
-              "Preserve valid images and slider value from older layouts");
-        var editor = new BackgroundEditor(layout, 16.0 / 9, value => value.Save(path));
+        Check(layout.SkippedFiles && layout.Pictures.Count == 1 && layout.SyncOpacity &&
+              layout.EffectiveOpacity(layout.Pictures[0]) == .30,
+              "Preserve valid images and clamp old slider values");
+        var editor = new BackgroundEditor(layout, Desktop, value => value.Save(path));
         Check(((TextBlock)editor.Scene.FindName("Message")).Text.Contains("5 MB"), "Warn about skipped images");
         Click(editor, "Cancel");
-        Check(Composition.Load(path).SkippedLargeFiles, "Cancel never overwrites an older layout");
+        Check(Composition.Load(path).SkippedFiles, "Cancel never overwrites an older layout");
+        editor = new BackgroundEditor(layout, Desktop, value => value.Save(path));
+        Click(editor, "Apply");
+        layout = Composition.Load(path);
+        Check(!layout.SkippedFiles && layout.Pictures.Count == 1, "Apply saves only supported layers");
     }
 
     static void CheckLayerPixels(Composition layout, double first, double second)
@@ -164,36 +256,37 @@ internal static class BackgroundTests
 
     static void CheckSync(string path)
     {
-        var original = new Composition { Opacity = .40 };
-        var editor = new BackgroundEditor(original, 16.0 / 9, value => value.Save(path));
+        var original = new Composition { Opacity = .36 };
+        var editor = new BackgroundEditor(original, Desktop, value => value.Save(path));
         var sync = (CheckBox)editor.Scene.FindName("SyncOpacity");
         var slider = (Slider)editor.Scene.FindName("OpacityControl");
         var percent = (TextBlock)editor.Scene.FindName("Percent");
         var strip = (StackPanel)editor.Scene.FindName("Thumbnails");
-        Check(sync.IsChecked == true && slider.Value == 40, "Start synced");
+        Check(sync.IsChecked == true && slider.Value == 60, "Start synced");
         editor.AddFiles(new[] { "assets/Phoenix.jpg" });
         var left = editor.Preview.Selected;
         left.Scale = .48;
         left.X = 0;
         sync.IsChecked = false;
         slider.Value = 24;
+        Check(slider.Value == 25 && percent.Text == "25%", "Round to a five-percent step");
         editor.AddFiles(new[] { "build/Logo.png" });
         var right = editor.Preview.Selected;
         right.Scale = .48;
         right.X = 1;
-        Check(slider.Value == 40, "New images start at the shared setting");
+        Check(slider.Value == 60, "New images start at the shared setting");
         editor.Preview.Select(left);
         sync.IsChecked = true;
-        Check(slider.Value == 24, "Sync picks the selected value over the old shared setting");
+        Check(slider.Value == 25, "Sync picks the selected value over the old shared setting");
         slider.Value = 90;
         editor.Preview.Select(right);
         Check(slider.Value == 90, "Selection keeps the synced slider stable");
         sync.IsChecked = false;
-        Check(slider.Value == 40, "Sync preserves untouched layer values");
+        Check(slider.Value == 60, "Sync preserves untouched layer values");
         slider.Value = 80;
         Render(editor, "individual");
         ((Button)strip.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(slider.Value == 24 && percent.Text == "24%", "Thumbnail restores individual slider");
+        Check(slider.Value == 25 && percent.Text == "25%", "Thumbnail restores individual slider");
         editor.Preview.Select(null);
         Check(!slider.IsEnabled, "No individual slider without a selection");
         editor.Preview.Select(right);
@@ -202,36 +295,36 @@ internal static class BackgroundTests
         editor.DragThumbnail(19);
         Click(editor, "Apply");
         var separate = Composition.Load(path);
-        Check(!separate.SyncOpacity && separate.Pictures[0].IndividualOpacity == .80 &&
-              separate.Pictures[1].IndividualOpacity == .24, "Individual values follow reordered pictures");
-        CheckLayerPixels(separate, .40, .12);
+        Check(!separate.SyncOpacity && separate.Pictures[0].IndividualOpacity == .48 &&
+              separate.Pictures[1].IndividualOpacity == Composition.FromSlider(25), "Individual values follow reordered pictures");
+        CheckLayerPixels(separate, .24, .0805555556);
 
-        editor = new BackgroundEditor(separate, 16.0 / 9, value => value.Save(path));
+        editor = new BackgroundEditor(separate, Desktop, value => value.Save(path));
         sync = (CheckBox)editor.Scene.FindName("SyncOpacity");
         slider = (Slider)editor.Scene.FindName("OpacityControl");
-        Check(sync.IsChecked == false && slider.Value == 24, "Reopen in individual mode");
+        Check(sync.IsChecked == false && slider.Value == 25, "Reopen in individual mode");
         sync.IsChecked = true;
-        Check(slider.Value == 24, "Sync takes the selected opacity");
-        slider.Value = 60;
+        Check(slider.Value == 25, "Sync takes the selected opacity");
+        slider.Value = 100;
         editor.Preview.Select(null);
-        Check(slider.IsEnabled && slider.Value == 60, "Synced slider works without a selection");
+        Check(slider.IsEnabled && slider.Value == 100, "Synced slider works without a selection");
         Click(editor, "Apply");
         var shared = Composition.Load(path);
         Check(shared.SyncOpacity && shared.Opacity == .60, "Persist sync");
         CheckLayerPixels(shared, .30, .30);
 
-        editor = new BackgroundEditor(shared, 16.0 / 9, value => value.Save(path));
+        editor = new BackgroundEditor(shared, Desktop, value => value.Save(path));
         sync = (CheckBox)editor.Scene.FindName("SyncOpacity");
         slider = (Slider)editor.Scene.FindName("OpacityControl");
         sync.IsChecked = false;
-        Check(slider.Value == 24, "Restore individual opacity after syncing and saving");
+        Check(slider.Value == 25, "Restore individual opacity after syncing and saving");
         editor.Preview.Remove();
         Check(slider.Value == 80, "Removal restores the remaining layer's opacity");
         slider.Value = 100;
         Click(editor, "Clear");
-        Check(sync.IsChecked == true && slider.IsEnabled && slider.Value == 30, "Clear restores sync");
+        Check(sync.IsChecked == true && slider.IsEnabled && slider.Value == 50, "Clear restores sync");
         Click(editor, "Cancel");
-        Check(shared.SyncOpacity && shared.Pictures[0].IndividualOpacity == .80 && shared.Pictures.Count == 2 &&
+        Check(shared.SyncOpacity && shared.Pictures[0].IndividualOpacity == .48 && shared.Pictures.Count == 2 &&
               Composition.Load(path).SyncOpacity, "Cancel leaves applied layer settings alone");
     }
 
@@ -240,21 +333,27 @@ internal static class BackgroundTests
         string path = Path.GetFullPath(@"build\" + Guid.NewGuid().ToString("N") + ".cpb");
         try
         {
-            CheckGif(path);
+            CheckPanels(path);
+            CheckApplyWindow();
+            CheckFormats(path);
+            CheckJpegMetadata(path);
             CheckLegacy(path);
             CheckSync(path);
             File.Delete(path);
             var current = new Composition();
-            var editor = new BackgroundEditor(current, 16.0 / 9, value => value.Save(path));
+            var editor = new BackgroundEditor(current, Desktop, value => value.Save(path));
             var opacity = (Slider)editor.Scene.FindName("OpacityControl");
             Check((string)((Button)editor.Scene.FindName("Clear")).Content == "Clear" &&
                   (string)((Button)editor.Scene.FindName("Cancel")).Content == "Cancel" &&
                   (string)((Button)editor.Scene.FindName("Apply")).Content == "Apply" &&
                   ((TextBlock)editor.Scene.FindName("Message")).Text.Length == 0, "English editor and empty header");
-            Check(opacity.Minimum == 1 && opacity.Maximum == 100 && opacity.Value == 30 &&
+            Check(opacity.Minimum == 5 && opacity.TickFrequency == 5 && opacity.IsSnapToTickEnabled &&
+                  opacity.SmallChange == 5 && opacity.LargeChange == 5 && opacity.Maximum == 100 && opacity.Value == 50 &&
                   current.EffectiveOpacity() == .15, "Slider range and default opacity");
-            Check(new Composition { Opacity = .01 }.EffectiveOpacity() == .01 &&
-                  new Composition { Opacity = 1 }.EffectiveOpacity() == .5, "Actual opacity limits");
+            Check(new Composition { Opacity = .01 }.EffectiveOpacity() == .025 &&
+                  new Composition { Opacity = 1 }.EffectiveOpacity() == .3, "Actual opacity limits");
+            for (int step = 5; step <= 100; step += 5)
+                Check(Composition.SliderPercent(Composition.FromSlider(step)) == step, "Slider round trip");
             Render(editor, "empty");
             editor.AddFiles(new[] { "README.md" });
             Check(editor.Preview.Selected == null, "Reject non-images");
@@ -268,7 +367,16 @@ internal static class BackgroundTests
                   initial.Width <= area.Width + .001 && initial.Height <= area.Height + .001,
                   "Fit the first image without cropping");
             Render(editor, "fit");
-            preview.Drag(initial, new Vector(-200, -100), true);
+            preview.Drag(initial, new Vector(-125, 0), true);
+            Rect stretched = picture.Bounds(area);
+            Check(Math.Abs(stretched.Width - initial.Width + 125) < .001 &&
+                  Math.Abs(stretched.Height - initial.Height) < .001 &&
+                  (stretched.TopLeft - initial.TopLeft).Length < .001, "Horizontal stretch without Shift");
+            preview.Drag(stretched, new Vector(0, -70), true);
+            Rect shorter = picture.Bounds(area);
+            Check(Math.Abs(shorter.Width - stretched.Width) < .001 &&
+                  Math.Abs(shorter.Height - stretched.Height + 70) < .001, "Independent height");
+            preview.Drag(shorter, new Vector(-75, -30), true, true);
             Rect reduced = picture.Bounds(area);
             Check(Math.Abs(reduced.Left - initial.Left) < .001 && Math.Abs(reduced.Top - initial.Top) < .001 &&
                 reduced.Height < initial.Height && Math.Abs(reduced.Width / reduced.Height -
@@ -297,7 +405,7 @@ internal static class BackgroundTests
             current = Composition.Load(path);
             Check(current.Pictures.Count == 1 && current.Pictures[0].Scale == picture.Scale &&
                   current.Pictures[0].X == .5, "Persist placement");
-            editor = new BackgroundEditor(current, 16.0 / 9, value => value.Save(path));
+            editor = new BackgroundEditor(current, Desktop, value => value.Save(path));
             string[] more = new string[10];
             for (int i = 0; i < more.Length; ++i) more[i] = "build/Logo.png";
             editor.AddFiles(more);
@@ -327,12 +435,12 @@ internal static class BackgroundTests
             opacity = (Slider)editor.Scene.FindName("OpacityControl");
             opacity.Value = 100;
             Click(editor, "Clear");
-            Check(editor.Preview.Selected == null && strip.Children.Count == 0 && opacity.Value == 30 &&
-                  ((TextBlock)editor.Scene.FindName("Percent")).Text == "30%", "Clear resets draft");
+            Check(editor.Preview.Selected == null && strip.Children.Count == 0 && opacity.Value == 50 &&
+                  ((TextBlock)editor.Scene.FindName("Percent")).Text == "50%", "Clear resets draft");
             Click(editor, "Cancel");
             Check(Composition.Load(path).Pictures.Count == 1 && current.Pictures.Count == 1,
                   "Cancel preserves saved layout");
-            editor = new BackgroundEditor(current, 16.0 / 9, value => value.Save(path));
+            editor = new BackgroundEditor(current, Desktop, value => value.Save(path));
             editor.AddFiles(new[] { "build/Logo.png" });
             editor.SelectThumbnail(editor.Preview.Selected, 60);
             editor.DragThumbnail(10);
@@ -341,8 +449,8 @@ internal static class BackgroundTests
             Click(editor, "Apply");
             var reordered = Composition.Load(path);
             Check(reordered.Pictures.Count == 2 && reordered.Pictures[1].Scale == picture.Scale &&
-                  reordered.EffectiveOpacity() == .5, "Persist dragged layer order and 100% slider");
-            editor = new BackgroundEditor(current, 16.0 / 9, value => value.Save(path));
+                  reordered.EffectiveOpacity() == .3, "Persist dragged layer order and 100% slider");
+            editor = new BackgroundEditor(current, Desktop, value => value.Save(path));
             Click(editor, "Clear");
             Click(editor, "Apply");
             Check(Composition.Load(path).Pictures.Count == 0 && Composition.Load(path).Opacity == .30,
@@ -377,13 +485,13 @@ internal static class BackgroundTests
                 foreach (int row in new[] { 4, 688, 1371 })
                 {
                     foreach (int col in new[] { 593, 1277, 1960 })
-                        Check(Math.Abs(view.ReadByte(alpha + (row * 2554 + col) * 4) - 108) <= 1,
-                            "85% slider gives 42.5% throughout the fitted square");
+                        Check(Math.Abs(view.ReadByte(alpha + (row * 2554 + col) * 4) - 77) <= 1,
+                            "Legacy 85% caps at 30% throughout the fitted square");
                     Check(view.ReadByte(alpha + (row * 2554 + 580) * 4) == 0 &&
                           view.ReadByte(alpha + (row * 2554 + 1974) * 4) == 0, "Transparent side margins");
                 }
             }
-            Console.WriteLine("OK  ImageBackground GIF playback, 5 MB, synced and individual opacity, layers, reset, fit, snap, save and BGRA");
+            Console.WriteLine("OK  ImageBackground PNG/JPG/BMP, 5 MB, opacity steps, stretch, Shift, layers, snap, save and BGRA");
         }
         finally
         {

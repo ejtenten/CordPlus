@@ -15,7 +15,8 @@ internal static class BadgeTests
     static void CheckSnapshots()
     {
         // Deliberately use the ABI byte positions, independent of production constants.
-        Check(BadgeView.Capacity == 80 + 24 * 4096, "Shared mapping capacity");
+        Check(BadgeView.Preview == 80 + 24 * 4096 && BadgeView.Capacity == BadgeView.Preview + 56,
+            "Shared mapping capacity");
         using (var file = MemoryMappedFile.CreateNew(null, BadgeView.Capacity))
         using (var view = file.CreateViewAccessor())
         {

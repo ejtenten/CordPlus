@@ -10,38 +10,48 @@ internal sealed class Picture
     internal const int MaxBytes = 5 * 1024 * 1024;
     internal readonly BitmapSource Image;
     internal readonly byte[] Bytes;
-    internal readonly GifPlayback Animation;
     internal double? IndividualOpacity;
     // Fractions of the free space keep left, right and center anchors stable
     // when the user resizes Discord. Scale is relative to "fit inside".
     internal double X = .5, Y = .5, Scale = 1;
+    // Free resizing tracks both window dimensions. Zero means natural aspect.
+    internal double WidthFraction, HeightFraction;
 
     internal Picture(byte[] bytes)
     {
         if (bytes.Length == 0 || bytes.Length > MaxBytes)
             throw new InvalidDataException("Each file must be 5 MB or smaller.");
         Bytes = bytes;
-        if (GifImport.IsGif(bytes))
-        {
-            // WIC reads subsequent frames on demand from the original bytes.
-            Animation = new GifPlayback(bytes);
-            Image = Animation.Image;
-            return;
-        }
+        int w, h;
         using (var stream = new MemoryStream(bytes, false))
         {
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation,
                 BitmapCacheOption.None);
             if (!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder || decoder is BmpBitmapDecoder))
-                throw new InvalidDataException("Choose a PNG, JPG, GIF or BMP file.");
+                throw new NotSupportedException();
             BitmapFrame frame = decoder.Frames[0];
-            int w = frame.PixelWidth, h = frame.PixelHeight;
+            w = frame.PixelWidth;
+            h = frame.PixelHeight;
             if (w <= 0 || h <= 0 || (long)w * h > 64000000)
                 throw new InvalidDataException("This image exceeds 64 megapixels.");
+        }
+        try { Image = Decode(w, h, BitmapCreateOptions.None); }
+        catch (ArgumentException)
+        {
+            // WPF can fail while reading color contexts from malformed EXIF
+            // even when the image pixels are intact.
+            Image = Decode(w, h, BitmapCreateOptions.IgnoreColorProfile);
+        }
+    }
+
+    BitmapSource Decode(int w, int h, BitmapCreateOptions options)
+    {
+        using (var stream = new MemoryStream(Bytes, false))
+        {
             var bitmap = new BitmapImage();
-            stream.Position = 0;
             bitmap.BeginInit();
             bitmap.StreamSource = stream;
+            bitmap.CreateOptions = options;
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             double factor = Math.Min(4096.0 / Math.Max(w, h), Math.Sqrt(8294400.0 / w / h));
             if (factor < 1)
@@ -51,7 +61,7 @@ internal sealed class Picture
             }
             bitmap.EndInit();
             bitmap.Freeze();
-            Image = bitmap;
+            return bitmap;
         }
     }
 
@@ -82,7 +92,8 @@ internal sealed class Picture
     internal Rect Bounds(Size area)
     {
         Size size = Fit(area);
-        double w = size.Width * Scale, h = size.Height * Scale;
+        double w = WidthFraction > 0 ? area.Width * WidthFraction : size.Width * Scale;
+        double h = HeightFraction > 0 ? area.Height * HeightFraction : size.Height * Scale;
         return new Rect((area.Width - w) * X, (area.Height - h) * Y, w, h);
     }
 
@@ -108,16 +119,33 @@ internal sealed class Picture
         Y = Anchor(start.Y + delta.Y, area.Height - start.Height, out horizontal);
     }
 
-    internal void Resize(Size area, Rect start, Vector delta)
+    internal void Resize(Size area, Rect start, Vector delta, bool keepAspect)
     {
-        Size fit = Fit(area);
-        var diagonal = new Vector(fit.Width, fit.Height);
-        double desired = ((start.Width + delta.X) * fit.Width +
-                          (start.Height + delta.Y) * fit.Height) / diagonal.LengthSquared;
-        double max = Math.Min((area.Width - start.X) / fit.Width, (area.Height - start.Y) / fit.Height);
-        double min = Math.Min(.5, 58 / Math.Max(fit.Width, fit.Height));
-        Scale = Math.Min(1, Math.Min(max, Math.Max(min, desired)));
-        double spaceX = area.Width - fit.Width * Scale, spaceY = area.Height - fit.Height * Scale;
+        double maxW = area.Width - start.X, maxH = area.Height - start.Y;
+        double w = start.Width + delta.X, h = start.Height + delta.Y;
+        if (keepAspect)
+        {
+            // Project onto the source diagonal, even after a previous stretch.
+            Size fit = Fit(area);
+            var diagonal = new Vector(fit.Width, fit.Height);
+            double desired = (w * fit.Width + h * fit.Height) / diagonal.LengthSquared;
+            double max = Math.Min(maxW / fit.Width, maxH / fit.Height);
+            double min = Math.Min(.5, 58 / Math.Max(fit.Width, fit.Height));
+            Scale = Math.Min(1, Math.Min(max, Math.Max(min, desired)));
+            WidthFraction = HeightFraction = 0;
+            w = fit.Width * Scale;
+            h = fit.Height * Scale;
+        }
+        else
+        {
+            // A server rail can be less than 15 DIPs in a scaled-down preview.
+            w = Math.Min(maxW, Math.Max(Math.Min(8, start.Width), w));
+            h = Math.Min(maxH, Math.Max(Math.Min(8, start.Height), h));
+            WidthFraction = Math.Min(1, w / area.Width);
+            HeightFraction = Math.Min(1, h / area.Height);
+            Scale = 1;
+        }
+        double spaceX = area.Width - w, spaceY = area.Height - h;
         X = spaceX < .001 ? .5 : Math.Min(1, Math.Max(0, start.X / spaceX));
         Y = spaceY < .001 ? .5 : Math.Min(1, Math.Max(0, start.Y / spaceY));
     }
@@ -127,16 +155,33 @@ internal sealed class Composition
 {
     internal const int Limit = 10;
     internal const double DefaultOpacity = .30;
-    const int SharedFormat = 0x01425043, LayerFormat = 0x02425043;
+    const int SharedFormat = 0x01425043, LayerFormat = 0x02425043, StretchFormat = 0x03425043;
     internal readonly List<Picture> Pictures = new List<Picture>();
-    internal bool SkippedLargeFiles;
-    // Keep the displayed slider fraction in CPB, including older layouts.
+    internal bool SkippedFiles;
+    // Keep legacy CPB units. New slider anchors 5, 50 and 100 correspond
+    // to 5, 30 and 60 on the original scale.
     internal double Opacity = DefaultOpacity;
     internal bool SyncOpacity { get; private set; }
 
     internal Composition()
     {
         SyncOpacity = true;
+    }
+
+    internal static double SliderPercent(double stored)
+    {
+        double percent = stored < .30 ? 5 + (stored - .05) * 180 : stored * 100 / .60;
+        return Math.Max(5, Math.Min(100, 5 * Math.Round(percent / 5, MidpointRounding.AwayFromZero)));
+    }
+
+    internal static double FromSlider(double percent)
+    {
+        return percent < 50 ? .05 + (percent - 5) / 180 : percent * .60 / 100;
+    }
+
+    static double NormalizeOpacity(double stored)
+    {
+        return FromSlider(SliderPercent(stored));
     }
 
     internal double OpacityFor(Picture picture)
@@ -159,7 +204,7 @@ internal sealed class Composition
 
     internal double EffectiveOpacity(Picture picture = null)
     {
-        return Math.Max(.01, Math.Min(.5, OpacityFor(picture) / 2));
+        return NormalizeOpacity(OpacityFor(picture)) / 2;
     }
 
     internal Composition Copy()
@@ -182,14 +227,6 @@ internal sealed class Composition
         if (SyncOpacity) dc.Pop();
     }
 
-    internal bool Advance(long now, ref int wait)
-    {
-        bool changed = false;
-        foreach (var picture in Pictures)
-            if (picture.Animation != null) changed |= picture.Animation.Advance(now, ref wait);
-        return changed;
-    }
-
     static double Fraction(BinaryReader reader)
     {
         double value = reader.ReadDouble();
@@ -206,31 +243,44 @@ internal sealed class Composition
         using (var reader = new BinaryReader(stream))
         {
             int format = reader.ReadInt32();
-            if (format != SharedFormat && format != LayerFormat) throw new InvalidDataException();
+            if (format != SharedFormat && format != LayerFormat && format != StretchFormat)
+                throw new InvalidDataException();
             int count = reader.ReadByte();
             if (count > Limit) throw new InvalidDataException();
-            result.Opacity = Math.Max(.01, Fraction(reader));
-            if (format == LayerFormat) result.SyncOpacity = reader.ReadBoolean();
+            result.Opacity = NormalizeOpacity(Fraction(reader));
+            if (format != SharedFormat) result.SyncOpacity = reader.ReadBoolean();
             for (int i = 0; i < count; ++i)
             {
                 double x = Fraction(reader), y = Fraction(reader), scale = Fraction(reader);
                 if (scale == 0) throw new InvalidDataException();
-                double individual = format == LayerFormat ? Fraction(reader) : 0;
+                double individual = format != SharedFormat ? Fraction(reader) : 0;
+                double width = format == StretchFormat ? Fraction(reader) : 0;
+                double height = format == StretchFormat ? Fraction(reader) : 0;
+                if ((width == 0) != (height == 0)) throw new InvalidDataException();
                 int length = reader.ReadInt32();
-                // Earlier files could contain larger entries. Keep the
-                // other pictures usable and leave the original CPB untouched.
+                // Older layouts may contain larger or unsupported images.
+                // Keep the remaining layers and leave the CPB untouched until Apply.
                 if (length > Picture.MaxBytes && length <= 32 * 1024 * 1024 &&
                     length <= stream.Length - stream.Position)
                 {
                     stream.Position += length;
-                    result.SkippedLargeFiles = true;
+                    result.SkippedFiles = true;
                     continue;
                 }
-                var picture = new Picture(Picture.ReadBytes(stream, length));
+                byte[] bytes = Picture.ReadBytes(stream, length);
+                Picture picture;
+                try { picture = new Picture(bytes); }
+                catch (NotSupportedException)
+                {
+                    result.SkippedFiles = true;
+                    continue;
+                }
                 picture.X = x;
                 picture.Y = y;
                 picture.Scale = scale;
-                if (individual > 0) picture.IndividualOpacity = Math.Max(.01, individual);
+                picture.WidthFraction = width;
+                picture.HeightFraction = height;
+                if (individual > 0) picture.IndividualOpacity = NormalizeOpacity(individual);
                 result.Pictures.Add(picture);
             }
             if (stream.Position != stream.Length) throw new InvalidDataException();
@@ -250,9 +300,10 @@ internal sealed class Composition
             using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new BinaryWriter(stream))
             {
-                // Continue writing CPB1 until the layout needs individual opacity.
-                bool layers = !SyncOpacity || Pictures.Exists(p => p.IndividualOpacity.HasValue);
-                writer.Write(layers ? LayerFormat : SharedFormat);
+                // Use the oldest format that can represent this layout.
+                bool stretch = Pictures.Exists(p => p.WidthFraction > 0);
+                bool layers = stretch || !SyncOpacity || Pictures.Exists(p => p.IndividualOpacity.HasValue);
+                writer.Write(stretch ? StretchFormat : layers ? LayerFormat : SharedFormat);
                 writer.Write((byte)Pictures.Count);
                 writer.Write(Opacity);
                 if (layers) writer.Write(SyncOpacity);
@@ -262,6 +313,11 @@ internal sealed class Composition
                     writer.Write(picture.Y);
                     writer.Write(picture.Scale);
                     if (layers) writer.Write(picture.IndividualOpacity ?? 0);
+                    if (stretch)
+                    {
+                        writer.Write(picture.WidthFraction);
+                        writer.Write(picture.HeightFraction);
+                    }
                     writer.Write(picture.Bytes.Length);
                     writer.Write(picture.Bytes);
                 }

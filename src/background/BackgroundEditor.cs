@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -20,17 +19,15 @@ internal sealed class BackgroundEditor : Window
     readonly TextBlock percent;
     int startIndex;
     double startX;
-    bool importing, closed;
 
     T Find<T>(string name) where T : FrameworkElement
     {
         return (T)Scene.FindName(name);
     }
 
-    internal BackgroundEditor(Composition current, double aspect, Action<Composition> commit)
+    internal BackgroundEditor(Composition current, ClientLayout layout, Action<Composition> commit)
     {
         save = commit;
-        Closed += (s, e) => closed = true;
         draft = current.Copy();
         using (var stream = typeof(BackgroundEditor).Assembly.GetManifestResourceStream("CordPlus.Background"))
             Scene = (Grid)XamlReader.Load(stream);
@@ -42,9 +39,7 @@ internal sealed class BackgroundEditor : Window
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Preview = new DiscordPreview(draft, Refresh);
-        Preview.Width = Math.Min(802, 535 * aspect);
-        Preview.Height = Preview.Width / aspect;
-        Preview.Clip = new RectangleGeometry(new Rect(0, 0, Preview.Width, Preview.Height), 8, 8);
+        RenderOptions.SetBitmapScalingMode(Preview, BitmapScalingMode.HighQuality);
         Find<Border>("PreviewHost").Child = Preview;
         Find<Grid>("Header").MouseLeftButtonDown += (s, e) =>
         {
@@ -101,9 +96,10 @@ internal sealed class BackgroundEditor : Window
             if (e.Key == Key.Delete && !Preview.IsMouseCaptured) Preview.Remove();
         };
         Refresh();
-        if (current.SkippedLargeFiles)
-            Error("Files over 5 MB were skipped. Applying this layout will remove them from your background.");
-        FitWindow();
+        if (current.SkippedFiles)
+            Error("Unsupported files or files over 5 MB were skipped. Apply will remove them from this layout.");
+        Content = new Viewbox { Child = Scene, Stretch = Stretch.Uniform };
+        SetClientLayout(layout);
     }
 
     void SyncChanged(object sender, RoutedEventArgs e)
@@ -118,7 +114,7 @@ internal sealed class BackgroundEditor : Window
         opacity.IsEnabled = draft.SyncOpacity || Preview.Selected != null;
         // Selecting a layer reads its value without writing a new override.
         opacity.ValueChanged -= OpacityChanged;
-        opacity.Value = Math.Round(draft.OpacityFor(Preview.Selected) * 100);
+        opacity.Value = Composition.SliderPercent(draft.OpacityFor(Preview.Selected));
         opacity.ValueChanged += OpacityChanged;
         percent.Text = opacity.IsEnabled ? opacity.Value + "%" : "—";
     }
@@ -126,38 +122,51 @@ internal sealed class BackgroundEditor : Window
     void OpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!opacity.IsEnabled) return;
-        double value = Math.Round(e.NewValue);
-        if (draft.SyncOpacity) draft.Opacity = value / 100;
-        else Preview.Selected.IndividualOpacity = value / 100;
+        double value = 5 * Math.Round(e.NewValue / 5, MidpointRounding.AwayFromZero);
+        if (value != e.NewValue)
+        {
+            opacity.Value = value;
+            return;
+        }
+        if (draft.SyncOpacity) draft.Opacity = Composition.FromSlider(value);
+        else Preview.Selected.IndividualOpacity = Composition.FromSlider(value);
         percent.Text = value + "%";
         Preview.InvalidateVisual();
     }
 
-    void FitWindow()
+    internal void SetClientLayout(ClientLayout layout)
     {
+        if (Preview.IsMouseCaptured || Preview.Client.Equals(layout)) return;
+        Preview.Client = layout;
+        Preview.InvalidateVisual();
+        Find<TextBlock>("Estimate").Visibility = layout.Measured ? Visibility.Collapsed : Visibility.Visible;
+        double aspect = layout.Size.Width / layout.Size.Height;
+        double width = Math.Min(802, 535 * aspect), height = width / aspect;
+        if (Preview.Width == width && Preview.Height == height) return;
+        Preview.Width = width;
+        Preview.Height = height;
+        Preview.Clip = new RectangleGeometry(new Rect(0, 0, width, height), 8, 8);
         Scene.Measure(new Size(Scene.Width, double.PositiveInfinity));
         Rect work = SystemParameters.WorkArea;
         double scale = Math.Min(1, Math.Min((work.Width - 24) / Scene.Width,
                                              (work.Height - 24) / Scene.DesiredSize.Height));
         Width = Math.Ceiling(Scene.Width * scale);
         Height = Math.Ceiling(Scene.DesiredSize.Height * scale);
-        Content = new Viewbox { Child = Scene, Stretch = Stretch.Uniform };
     }
 
     void Browse()
     {
         var dialog = new OpenFileDialog {
             Multiselect = true, Title = "Add background images",
-            Filter = "Images (*.png, *.jpg, *.jpeg, *.gif, *.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp"
+            Filter = "Images (*.png, *.jpg, *.jpeg, *.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
         };
         if (dialog.ShowDialog(this) == true) AddFiles(dialog.FileNames);
     }
 
-    internal async void AddFiles(string[] paths)
+    internal void AddFiles(string[] paths)
     {
-        if (importing || closed) return;
         string error = null;
-        int previous = draft.Pictures.Count;
+        Picture added = null;
         foreach (var path in paths)
         {
             if (draft.Pictures.Count == Composition.Limit)
@@ -170,43 +179,21 @@ internal sealed class BackgroundEditor : Window
                 byte[] bytes;
                 using (var input = File.OpenRead(path))
                     bytes = Picture.ReadBytes(input, input.Length);
-                if (GifImport.Candidate(bytes))
-                {
-                    importing = true;
-                    Find<Grid>("DropArea").IsEnabled = false;
-                    Find<Button>("Clear").IsEnabled = Find<Button>("Apply").IsEnabled = false;
-                    Find<TextBlock>("UploadLabel").Text = "Optimizing GIF…";
-                    Find<TextBlock>("DropLabel").Text = "";
-                    bytes = await Task.Run(() => GifImport.Compress(bytes));
-                    if (closed) return;
-                }
-                draft.Pictures.Add(new Picture(bytes));
+                added = new Picture(bytes);
+                draft.Pictures.Add(added);
             }
             catch (Exception ex)
             {
-                error = ex is InvalidDataException ? ex.Message : "Couldn’t load the image. Choose a PNG, JPG, GIF or BMP file.";
+                error = ex is InvalidDataException ? ex.Message : "Couldn’t load the image. Choose a PNG, JPG or BMP file.";
             }
         }
-        if (importing)
-        {
-            importing = false;
-            Find<Grid>("DropArea").IsEnabled = true;
-            Find<Button>("Clear").IsEnabled = Find<Button>("Apply").IsEnabled = true;
-            Refresh();
-        }
-        if (previous != draft.Pictures.Count && draft.Pictures.Count != 0)
-            Preview.Select(draft.Pictures[draft.Pictures.Count - 1]);
+        if (added != null) Preview.Select(added);
         if (error != null) Error(error);
     }
 
     internal void Error(string text)
     {
         Find<TextBlock>("Message").Text = text;
-    }
-
-    internal void Advance(long now, ref int wait, bool appliedFrameChanged = false)
-    {
-        if (draft.Advance(now, ref wait) || appliedFrameChanged) Preview.InvalidateVisual();
     }
 
     internal void SelectThumbnail(Picture picture, double x)
@@ -270,6 +257,6 @@ internal sealed class BackgroundEditor : Window
             Error("Couldn’t save your background. Check your free disk space and try again.");
             return;
         }
-        Close();
+        BackgroundSession.CloseApplied(this);
     }
 }

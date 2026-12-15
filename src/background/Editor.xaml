@@ -34,6 +34,19 @@
     <Border BorderBrush="#46464F" BorderThickness="1" Background="#242429" CornerRadius="18"/>
     <StackPanel Margin="1">
         <Grid x:Name="Header" Height="42" Background="Transparent">
+            <TextBlock x:Name="Estimate" Margin="25,0,60,0" VerticalAlignment="Center"
+                       Foreground="#ADADB8" FontSize="13" Text="Approximate panel sizes">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text.Length, ElementName=Message}" Value="0">
+                                <Setter Property="Opacity" Value="1"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                        <Setter Property="Opacity" Value="0"/>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <TextBlock x:Name="Message" Margin="25,0,60,0" VerticalAlignment="Center"
                        Foreground="LightSalmon" FontSize="13" TextWrapping="Wrap"/>
             <Button x:Name="CloseEditor" Width="34" Height="34" Margin="0,0,17,0"
@@ -53,9 +66,9 @@
             </StackPanel>
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Opacity" Foreground="#D6D6DF" VerticalAlignment="Center"/>
-                <Slider x:Name="OpacityControl" Minimum="1" Maximum="100" Width="134" Height="26"
-                        TickFrequency="1" IsSnapToTickEnabled="True"
-                        SmallChange="1" LargeChange="5" Margin="12,0,6,0" VerticalAlignment="Center"
+                <Slider x:Name="OpacityControl" Minimum="5" Maximum="100" Width="134" Height="26"
+                        TickFrequency="5" IsSnapToTickEnabled="True"
+                        SmallChange="5" LargeChange="5" Margin="12,0,6,0" VerticalAlignment="Center"
                         AutomationProperties.Name="Background opacity" IsMoveToPointEnabled="True">
                     <Slider.Template>
                         <ControlTemplate TargetType="Slider">
@@ -128,7 +141,7 @@
             <Rectangle x:Name="DropFrame" Fill="#2D2D3C" Stroke="#8389DB" StrokeThickness="1.5"
                        StrokeDashArray="5,4" RadiusX="10" RadiusY="10"/>
             <Button x:Name="Browse" AutomationProperties.Name="Add images"
-                    ToolTip="PNG, JPG, BMP or GIF · Up to 5 MB per file">
+                    ToolTip="PNG, JPG or BMP · Up to 5 MB per file">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="M10,14 V1 M4,7 L10,1 L16,7 M1,13 V17 Q1,19 3,19 H17 Q19,19 19,17 V13"
                           Stroke="#B6BBFF" StrokeThickness="1.8" StrokeStartLineCap="Round"

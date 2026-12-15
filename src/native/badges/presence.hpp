@@ -2,6 +2,7 @@
 
 #include "../runtime/helpers.hpp"
 #include "../runtime/optional_plugins.hpp"
+#include "../background/scene.hpp"
 
 #include "version.h"
 
@@ -17,9 +18,10 @@ struct BadgeView {
     Word version, refresh;
     unsigned editor, background;
     BadgeEntry entries[4096];
+    PreviewMetrics preview;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096);
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56);
 using Tick = Word (*)();
 using Hash = int (*)(void*, void*, unsigned, void*, unsigned, void*, unsigned);
 

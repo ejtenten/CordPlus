@@ -9,6 +9,7 @@ internal sealed class DiscordPreview : FrameworkElement
 {
     readonly Composition draft;
     readonly Action changed;
+    internal ClientLayout Client;
     internal Picture Selected { get; private set; }
     internal bool VerticalGuide { get; private set; }
     internal bool HorizontalGuide { get; private set; }
@@ -34,7 +35,6 @@ internal sealed class DiscordPreview : FrameworkElement
         changed = onChanged;
         Focusable = true;
         ClipToBounds = true;
-        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         Selected = draft.Pictures.Count > 0 ? draft.Pictures[draft.Pictures.Count - 1] : null;
     }
 
@@ -66,9 +66,18 @@ internal sealed class DiscordPreview : FrameworkElement
         Select(draft.Pictures.Count > 0 ? draft.Pictures[draft.Pictures.Count - 1] : null);
     }
 
+    const double RemoveRadius = 19, GripRadius = 14;
+
+    static double HandleRadius(Rect rect, bool resize)
+    {
+        // Leave a drag area between the controls on small stretched layers.
+        return Math.Min(resize ? GripRadius : RemoveRadius, Math.Max(rect.Width, rect.Height) / 5);
+    }
+
     static Point Handle(Rect rect, bool resize)
     {
-        double x = Math.Min(14, rect.Width / 2), y = Math.Min(14, rect.Height / 2);
+        double radius = HandleRadius(rect, resize);
+        double x = Math.Min(radius, rect.Width / 2), y = Math.Min(radius, rect.Height / 2);
         return resize ? new Point(rect.Right - x, rect.Bottom - y) : new Point(rect.X + x, rect.Y + y);
     }
 
@@ -79,7 +88,7 @@ internal sealed class DiscordPreview : FrameworkElement
         Point center = Handle(rect, resize);
         if (Under(center) != item) return false;
         Vector delta = center - p;
-        return Math.Abs(delta.X) <= 14 && Math.Abs(delta.Y) <= 14;
+        return Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) <= HandleRadius(rect, resize);
     }
 
     Picture Under(Point point)
@@ -113,10 +122,10 @@ internal sealed class DiscordPreview : FrameworkElement
         CaptureMouse();
     }
 
-    internal void Drag(Rect start, Vector delta, bool resize)
+    internal void Drag(Rect start, Vector delta, bool resize, bool keepAspect = false)
     {
         bool vertical = false, horizontal = false;
-        if (resize) Selected.Resize(RenderSize, start, delta);
+        if (resize) Selected.Resize(RenderSize, start, delta, keepAspect);
         else Selected.Move(RenderSize, start, delta, out vertical, out horizontal);
         VerticalGuide = vertical;
         HorizontalGuide = horizontal;
@@ -130,7 +139,7 @@ internal sealed class DiscordPreview : FrameworkElement
         if (IsMouseCaptured)
         {
             if (e.LeftButton != MouseButtonState.Pressed) ReleaseMouseCapture();
-            else Drag(initial, point - origin, resizing);
+            else Drag(initial, point - origin, resizing, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         }
         else
         {
@@ -138,6 +147,24 @@ internal sealed class DiscordPreview : FrameworkElement
             Cursor = Hit(item, point, false) ? Cursors.Hand : Hit(item, point, true) ? Cursors.SizeNWSE :
                 item != null ? Cursors.SizeAll : Cursors.Arrow;
         }
+    }
+
+    void UpdateAspect(KeyEventArgs e)
+    {
+        if (IsMouseCaptured && resizing && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            Drag(initial, Mouse.GetPosition(this) - origin, true, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.IsRepeat) UpdateAspect(e);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        UpdateAspect(e);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -176,31 +203,45 @@ internal sealed class DiscordPreview : FrameworkElement
         Stroke(dc, pen, x - 1, y + 7, x + 9, y + 7);
     }
 
-    void Mockup(DrawingContext dc, double w, double h)
+    void Mockup(DrawingContext dc)
     {
-        double servers = 46, left = Math.Round(w * .25), right = Math.Round(w * .815);
+        // Use the server rail as a unit for decorative icons only. Every
+        // boundary and the wallpaper share the renderer's coordinate system.
+        double unit = Client.Servers / 46;
+        double w = Client.Size.Width / unit, h = Client.Size.Height / unit;
+        double servers = Client.Servers / unit, left = Client.Chat / unit, right = Client.Members / unit;
+        double top = Client.Top / unit, header = Client.Header / unit;
         double rail = left - servers, chat = right - left, members = w - right;
+        dc.PushTransform(new ScaleTransform(ActualWidth / w, ActualHeight / h));
         Box(dc, Base, 0, 0, w, h);
-        Box(dc, Side, servers, 22, rail, h - 22);
-        Box(dc, Chat, left, 22, w - left, h - 22);
-        Box(dc, Side, right, 55, members, h - 55);
+        Box(dc, Side, servers, top, rail, h - top);
+        Box(dc, Chat, left, top, w - left, h - top);
+        Box(dc, Side, right, header, members, h - header);
+        dc.Pop();
         draft.Draw(dc, RenderSize);
+        dc.PushTransform(new ScaleTransform(ActualWidth / w, ActualHeight / h));
         var pen = new Pen(Strong, 1.4);
-        Box(dc, Divider, left, 22, 1, h);
-        Box(dc, Divider, right, 55, 1, h);
-        Box(dc, Divider, servers, 54, w - servers, 1);
-        Box(dc, Muted, w / 2 - 35, 9, 70, 5, 3);
-        for (int i = 0; i < 3; ++i) Box(dc, Strong, w - 50 + 16 * i, 9, 5, 5, 3);
-        Box(dc, Server, 9, 28, 28, 28, 10);
-        Box(dc, Brushes.White, 16, 40, 14, 4, 2);
-        Box(dc, Muted, 10, 62, 26, 1);
-        for (int y = 70; y + 30 < h - 44; y += 36)
+        Box(dc, Divider, servers, top, 1, h - top);
+        Box(dc, Divider, left, top, 1, h - top);
+        Box(dc, Divider, right, header, 1, h - header);
+        Box(dc, Divider, servers, header - 1, w - servers, 1);
+        if (top > 6)
         {
-            Box(dc, y == 70 ? Strong : Muted, 9, y, 28, 28, y == 70 ? 9 : 14);
-            if (y == 70) Box(dc, Brushes.White, 0, y + 4, 3, 20, 2);
+            Box(dc, Muted, w / 2 - 35, top / 2 - 2, 70, 5, 3);
+            for (int i = 0; i < 3; ++i) Box(dc, Strong, w - 50 + 16 * i, top / 2 - 2, 5, 5, 3);
         }
-        Box(dc, Strong, servers + 11, 35, rail * .58, 7, 4);
-        for (int i = 0, y = 69; y + 16 < h - 43; ++i, y += 23)
+        Box(dc, Server, 9, top + 6, 28, 28, 10);
+        Box(dc, Brushes.White, 16, top + 18, 14, 4, 2);
+        Box(dc, Muted, 10, top + 40, 26, 1);
+        for (double y = top + 48; y + 30 < h - 44; y += 36)
+        {
+            bool first = y == top + 48;
+            Box(dc, first ? Strong : Muted, 9, y, 28, 28, first ? 9 : 14);
+            if (first) Box(dc, Brushes.White, 0, y + 4, 3, 20, 2);
+        }
+        double middle = (top + header) / 2;
+        Box(dc, Strong, servers + 11, middle - 3, rail * .58, 7, 4);
+        for (int i = 0, y = (int)header + 14; y + 16 < h - 43; ++i, y += 23)
         {
             if (i % 5 == 0)
             {
@@ -217,10 +258,10 @@ internal sealed class DiscordPreview : FrameworkElement
         Box(dc, Strong, 44, h - 29, rail * .36, 5, 3);
         Box(dc, Muted, 44, h - 21, rail * .23, 4, 2);
         for (int i = 0; i < 3; ++i) Box(dc, Strong, left - 59 + 16 * i, h - 27, 8, 8, 4);
-        Hash(dc, pen, left + 14, 33);
-        Box(dc, Strong, left + 32, 35, 64, 7, 3);
-        Box(dc, Divider, right + 8, 30, members - 22, 16, 5);
-        for (int y = 71, i = 0; y + 20 < h; ++i, y += 27)
+        Hash(dc, pen, left + 14, middle - 5);
+        Box(dc, Strong, left + 32, middle - 3, 64, 7, 3);
+        Box(dc, Divider, right + 8, middle - 8, members - 22, 16, 5);
+        for (int y = (int)header + 16, i = 0; members > 0 && y + 20 < h; ++i, y += 27)
         {
             if (i == 0 || i == 6)
             {
@@ -233,7 +274,7 @@ internal sealed class DiscordPreview : FrameworkElement
             Box(dc, Muted, right + 38, y + 6, members * (.27 + .12 * (i % 3)), 6, 3);
         }
         double x = left + 47;
-        for (int y = (int)h - 104, i = 0; y >= 64; ++i, y -= 57)
+        for (int y = (int)h - 104, i = 0; y >= header + 9; ++i, y -= 57)
         {
             Box(dc, Strong, left + 13, y, 24, 24, 12);
             Box(dc, Strong, x, y + 1, 50 + 10 * (i % 3), 7, 4);
@@ -246,13 +287,14 @@ internal sealed class DiscordPreview : FrameworkElement
         Stroke(dc, pen, left + 28, h - 31, left + 28, h - 21);
         Box(dc, Muted, left + 43, h - 29, chat * .32, 6, 3);
         for (int i = 0; i < 3; ++i) Box(dc, Strong, right - 69 + 18 * i, h - 31, 10, 10, 5);
+        dc.Pop();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
         if (w < 1 || h < 1) return;
-        Mockup(dc, w, h);
+        Mockup(dc);
         if (Selected == null) return;
         Rect bounds = Selected.Bounds(RenderSize);
         dc.DrawRectangle(null, new Pen(Selection, 2), bounds);
@@ -262,17 +304,32 @@ internal sealed class DiscordPreview : FrameworkElement
         {
             Rect rect = picture.Bounds(RenderSize);
             Point remove = Handle(rect, false), grip = Handle(rect, true);
-            if (Under(remove) == picture) DrawRemove(dc, remove);
-            if (Under(grip) == picture) DrawGrip(dc, grip);
+            if (Under(remove) == picture)
+            {
+                double scale = HandleRadius(rect, false) / RemoveRadius;
+                dc.PushTransform(new ScaleTransform(scale, scale, remove.X, remove.Y));
+                DrawRemove(dc, remove);
+                dc.Pop();
+            }
+            if (Under(grip) == picture)
+            {
+                double scale = HandleRadius(rect, true) / GripRadius;
+                dc.PushTransform(new ScaleTransform(scale, scale, grip.X, grip.Y));
+                DrawGrip(dc, grip);
+                dc.Pop();
+            }
         }
     }
 
     static void DrawRemove(DrawingContext dc, Point remove)
     {
-        dc.DrawEllipse(Danger, null, remove, 11, 11);
-        var pen = new Pen(Brushes.White, 1.7);
-        Stroke(dc, pen, remove.X - 4, remove.Y - 4, remove.X + 4, remove.Y + 4);
-        Stroke(dc, pen, remove.X + 4, remove.Y - 4, remove.X - 4, remove.Y + 4);
+        dc.DrawEllipse(Danger, null, remove, 16, 16);
+        double x = remove.X, y = remove.Y;
+        Box(dc, Brushes.White, x - 3, y - 9, 6, 3, 1);
+        Box(dc, Brushes.White, x - 8, y - 7, 16, 2, 1);
+        Box(dc, Brushes.White, x - 6, y - 4, 12, 12, 2);
+        Box(dc, Danger, x - 3, y - 2, 2, 8, 1);
+        Box(dc, Danger, x + 1, y - 2, 2, 8, 1);
     }
 
     static void DrawGrip(DrawingContext dc, Point grip)

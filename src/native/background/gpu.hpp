@@ -35,12 +35,10 @@ struct BackgroundState {
     BackgroundFrame* frame;
     ID3D11PixelShader* shader;
     ID3D11ShaderResourceView* texture;
-    ID3D11ShaderResourceView* spare;
-    WindowSize textureSize;
     ID3D11Buffer* dimensions;
     ID3D11DeviceContext* context;
     WindowSize size;
-    Word revision, visible;
+    Word revision, visible, nextMeasurement;
     volatile long painting;
     // These are only valid inside the synchronous RenderScene call.
     BackgroundRenderer* renderer;
@@ -58,7 +56,6 @@ template <typename T> static void releaseImage(T*& object) {
 
 static void resetWallpaper() {
     releaseImage(Wallpaper.texture);
-    releaseImage(Wallpaper.spare);
     releaseImage(Wallpaper.shader);
     releaseImage(Wallpaper.dimensions);
     Wallpaper.context = nullptr;
@@ -79,13 +76,14 @@ static bool uploadWallpaper(ID3D11DeviceContext* context, BackgroundFrame* frame
     if (!device) return false;
     w.context = context;
     if (!w.shader) device->CreatePixelShader(WallpaperPS, sizeof(WallpaperPS), nullptr, &w.shader);
+    bool updateSize = !w.dimensions || w.size.width != size.width || w.size.height != size.height;
     if (!w.dimensions) {
         D3D11_BUFFER_DESC desc = {16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
         device->CreateBuffer(&desc, nullptr, &w.dimensions);
     }
-    if (w.dimensions) {
-        unsigned data[4] = {size.width, size.height, 0, 0};
-        context->UpdateSubresource(w.dimensions, 0, nullptr, data, 0, 0);
+    if (w.dimensions && updateSize) {
+        unsigned params[4] = {size.width, size.height};
+        context->UpdateSubresource(w.dimensions, 0, nullptr, params, 0, 0);
         w.size = size;
     }
 
@@ -95,37 +93,23 @@ static bool uploadWallpaper(ID3D11DeviceContext* context, BackgroundFrame* frame
         unsigned width = frame->width, height = frame->height;
         if (!width && !height && frame->revision == revision) {
             releaseImage(w.texture);
-            releaseImage(w.spare);
             w.revision = revision;
         } else if (width && height && width <= 8192 && height <= 8192 &&
                    Word(width) * height <= 3840 * 2160) {
-            // Ping-pong during playback. A writer racing this transfer may
-            // spoil the spare buffer, but never the texture being displayed.
-            bool same = width == w.textureSize.width && height == w.textureSize.height;
-            if (!same) releaseImage(w.spare);
-            if (w.spare) {
-                ID3D11Resource* resource = nullptr;
-                w.spare->GetResource(&resource);
-                context->UpdateSubresource(resource, 0, nullptr, frame->pixels, width * 4, 0);
-                resource->Release();
-            } else {
-                ID3D11Texture2D* texture = nullptr;
-                D3D11_TEXTURE2D_DESC desc = {width, height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0},
-                                             D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-                D3D11_SUBRESOURCE_DATA data = {frame->pixels, width * 4, 0};
-                if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &texture))) {
-                    device->CreateShaderResourceView(texture, nullptr, &w.spare);
-                    texture->Release();
-                }
+            ID3D11Texture2D* texture = nullptr;
+            ID3D11ShaderResourceView* view = nullptr;
+            D3D11_TEXTURE2D_DESC desc = {width, height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0},
+                                         D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
+            D3D11_SUBRESOURCE_DATA data = {frame->pixels, width * 4, 0};
+            if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &texture))) {
+                device->CreateShaderResourceView(texture, nullptr, &view);
+                texture->Release();
             }
-            if (w.spare && frame->revision == revision) {
-                if (!same) releaseImage(w.texture);
-                auto previous = w.texture;
-                w.texture = w.spare;
-                w.spare = previous;
-                w.textureSize = {width, height};
+            if (view && frame->revision == revision) {
+                releaseImage(w.texture);
+                w.texture = view;
                 w.revision = revision;
-            } else if (!same) releaseImage(w.spare);
+            } else releaseImage(view);
         }
     }
     device->Release();

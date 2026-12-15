@@ -87,9 +87,17 @@ def verify_background(vm):
     badges = vm.base + vm.symbols["Badges"]
     gpu = vm.base + vm.symbols["Wallpaper"]
     view, frame = 0x11C000, 0x11D000
+    vm.cpu.mem_map(0x134000, 0x1000)  # Preview metrics after all 4096 badge entries.
+    metrics = view + 80 + 24 * 4096
+    vm.badge_test = True  # Provide the shared GetTickCount64 callback.
     renderer, scene = 0x11E000, 0x11D100
     vm.write(renderer, bytes(0x15B8))
-    vm.write(scene + 0x6C8, bytes(16))
+    vm.write(renderer + 0x15B0, struct.pack("<II", 1920, 1080))
+    quads = 0x134100
+    vm.write(scene + 0x6C8, struct.pack("<QQ", quads, 3))
+    for i, (x, width) in enumerate(((0, 72), (72, 300), (1620, 300))):
+        vm.write(quads + i * 160 + 8, struct.pack("<4f", x, 36, width, 1044))
+        vm.write(quads + i * 160 + 60, struct.pack("<f", 1))
     assert "OpenUserSettings" not in vm.symbols
     vm.write(view, bytes(80))
     vm.write(badges, struct.pack("<3Q", view, 0, vm.clock))
@@ -98,6 +106,7 @@ def verify_background(vm):
         vm.write(frame, struct.pack("<QIIQ", 2, width, 720, 42))
         vm.toggle(2, on)
         assert vm.word(view + 72) == on << 32
+        vm.write(metrics, struct.pack("<Q", 0 if on else 42))
         # A missing GPU context and a secondary window both use native drawing.
         for window in (42, 43):
             vm.write(renderer + 0x1540, struct.pack("<QQ", window, 1))
@@ -107,6 +116,7 @@ def verify_background(vm):
             vm.events = []
             vm.invoke(0xEDF4D1E, vm.base + 0xEDF4D23, 0x10FE00)
             assert vm.events == [(renderer, scene, 1, 0)] and vm.reg(A) == 17
+            assert struct.unpack("<QQII3f", vm.read(metrics + 8, 36)) == (2, 42, 1920, 1080, 72, 372, 1620)
         vm.put(C, renderer)
         vm.put(D, 12)
         vm.put(R8, 24)
@@ -121,6 +131,7 @@ def verify_background(vm):
             assert (vm.reg(C), vm.reg(D), vm.reg(R8), vm.reg(R9)) == (0x110000, 4, 3, 0)
     vm.write(badges, bytes(24))
     vm.write(gpu, bytes(8))
+    vm.badge_test = False
     print("OK  ImageBackground switch, native settings action, secondary window and quad routing")
 
 

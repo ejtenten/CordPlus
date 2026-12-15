@@ -31,6 +31,15 @@ struct BackgroundSceneView {
     Word count;
 };
 
+// Tail of the local control view. Only the helper writes target. The renderer
+// publishes window-space edges, never scene pointers, text or screen contents.
+struct PreviewMetrics {
+    Word target, revision, window;
+    unsigned width, height;
+    float servers, chat, members, top, header;
+};
+static_assert(sizeof(PreviewMetrics) == 56);
+
 struct WindowSize {
     unsigned width, height;
 
@@ -75,5 +84,57 @@ struct WindowSize {
             else if (workspace && !full && q.width >= 8 && q.height >= 8) controls = true;
         }
         return scene.count;
+    }
+
+    bool measure(const BackgroundSceneView& scene, Word window, volatile PreviewMetrics& out) const {
+        if (!width || !height) return false;
+        Word end = firstOverlay(scene);
+        float servers = float(width), chat = float(width), members = float(width), top = 0, header = 0;
+        // A theme may only paint one side of a divider, or paint a full
+        // gradient clipped to one column. Consider both visible edges.
+        auto edge = [&](float x) {
+            if (!(x >= 24 && x <= width - 32.f)) return;
+            // Sort distinct column edges instead of assuming where a
+            // resizable sidebar should end as a fraction of the window.
+            if (x < servers - 8) {
+                members = chat;
+                chat = servers;
+                servers = x;
+            } else if (x > servers + 8 && x < chat - 8) {
+                members = chat;
+                chat = x;
+            } else if (x > chat + 8 && x < members) members = x;
+        };
+        for (Word i = 0; i < end; ++i) {
+            const auto& q = scene.quads[i];
+            if (!panel(q)) continue;
+            float l = q.x, r = l + q.width, y = q.y;
+            if (q.mask[2] > 0) {
+                if (l < q.mask[0]) l = q.mask[0];
+                if (r > q.mask[0] + q.mask[2]) r = q.mask[0] + q.mask[2];
+            }
+            if (q.mask[3] > 0 && y < q.mask[1]) y = q.mask[1];
+            if (r - l < 24) continue;
+            edge(l);
+            edge(r);
+            if (y >= 8 && (!top || y < top)) top = y;
+            if (y > header) header = y;
+        }
+        // A settings-only frame cannot replace a known workspace.
+        if (servers > width * .2f || chat >= members) return false;
+        if (out.window == window && out.width == width && out.height == height &&
+            out.servers == servers && out.chat == chat && out.members == members &&
+            out.top == top && out.header == header) return true;
+        out.revision = out.revision + 1;
+        out.window = window;
+        out.width = width;
+        out.height = height;
+        out.servers = servers;
+        out.chat = chat;
+        out.members = members;
+        out.top = top;
+        out.header = header;
+        out.revision = out.revision + 1;
+        return true;
     }
 };
