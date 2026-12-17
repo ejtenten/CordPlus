@@ -7,6 +7,66 @@ internal sealed partial class Phoenix
 {
     internal string BackgroundFile { get { return Path.Combine(Data, "ImageBackground.cpb"); } }
 
+    Version checkedVersion;
+    DateTime checkedWrite;
+    long checkedLength;
+    DateTime installedWrite;
+    long installedLength;
+
+    // Called by the existing client session only. Never stop or launch Discord
+    // during a transition, and never replace an existing mod or its backup.
+    internal bool KeepOnNewBuild()
+    {
+        if (!installed || !Directory.Exists(Data)) return false;
+        Regular(Data);
+        var latest = LatestVersion();
+        if (latest == null || (latest < ClientVersion && LauncherTarget() != latest)) return false;
+        Phoenix next;
+        if (latest == ClientVersion)
+        {
+            // A repair may restore the stock EXE in place. Never undo an uninstall.
+            var current = new FileInfo(Client);
+            if ((current.LastWriteTimeUtc == installedWrite && current.Length == installedLength) ||
+                !File.Exists(Original) || Running()) return false;
+            next = Refresh();
+        }
+        else
+        {
+            next = Refresh();
+            if (File.Exists(next.Original) || next.Running()) return false;
+        }
+        if (next.ClientVersion != latest) return false;
+        var image = new FileInfo(next.Client);
+        DateTime write = image.LastWriteTimeUtc;
+        long length = image.Length;
+        if (length == 0 || (next.ClientVersion == checkedVersion && write == checkedWrite &&
+                            length == checkedLength)) return false;
+        bool acquired;
+        using (var guard = new Mutex(true, InstallerMutex, out acquired))
+        {
+            if (!acquired) return false;
+            try
+            {
+                string before = next.Inspect();
+                if (before != next.Profile.Original) return false;
+                next.ApplyVerified(before, true, () =>
+                {
+                    if (next.Running() || (latest != ClientVersion && File.Exists(next.Original)))
+                        throw new IOException("Phoenix changed during the update.");
+                }, false);
+                return true;
+            }
+            catch (UnsupportedPhoenixException)
+            {
+                checkedVersion = next.ClientVersion;
+                checkedWrite = write;
+                checkedLength = length;
+                throw;
+            }
+            finally { guard.ReleaseMutex(); }
+        }
+    }
+
     internal string Updater(Version version)
     {
         return Path.Combine(Data, "Update-" + Label(version) + ".exe");
@@ -101,7 +161,7 @@ internal sealed partial class Phoenix
             else
                 File.Delete(Removal);
         }
-        foreach (string path in new[] { Path.Combine(Data, "settings.ini"), BackgroundFile })
+        foreach (string path in new[] { Path.Combine(Data, "settings.ini"), BackgroundFile, Path.Combine(Data, "keep-after-update") })
             if (File.Exists(path))
             {
                 Regular(path);

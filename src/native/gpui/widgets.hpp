@@ -120,7 +120,11 @@ static void sectionDivider(Div* row) {
 struct alignas(8) Label {
     Byte body[0x2d8];
     unsigned tone;
+#ifdef CP_101652
+    Byte rest[0x328 - 0x2dc];
+#else
     Byte rest[0x310 - 0x2dc];
+#endif
 };
 
 extern "C" {

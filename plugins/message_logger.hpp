@@ -17,7 +17,11 @@ struct MessageSlot {
 };
 
 struct Timeline {
+#ifdef CP_101652
+    Byte prefix[0x188];
+#else
     Byte prefix[0x178];
+#endif
     Word capacity;
     MessageSlot* slots;
     Word head, count;
@@ -232,7 +236,11 @@ extern "C" void MessageClick(Byte action, MessageContext* context, Word id) {
 constexpr Word logAction = 1ull << 63;
 
 struct alignas(8) MenuItem {
+#ifdef CP_101652
+    Byte data[0x218];
+#else
     Byte data[0x210];
+#endif
 };
 
 struct MenuGroup {
@@ -256,7 +264,11 @@ extern "C" void AppendLogRemoval(void* groups, void* owner, Word id) {
     constexpr static char key[] = "remove-from-log";
     MenuCommandItem(&item, owner, &label, id | logAction);
     MenuItemId(&named, &item, key, sizeof(key) - 1);
+#ifdef CP_101652
+    MenuItemIcon(&item, &named, 0x288);
+#else
     MenuItemIcon(&item, &named, 0x281);
+#endif
     // Phoenix flattens Vec<Vec<MenuItem>> after building the menu. Both
     // vectors own their allocations and are moved into the native renderer.
     MenuGroup group = {0, reinterpret_cast<MenuItem*>(alignof(MenuItem)), 0};

@@ -22,7 +22,11 @@ struct Button {
 static_assert(sizeof(Button) == 0x330);
 
 struct alignas(8) Modal {
+#ifdef CP_101652
+    Byte body[0x3e0];
+#else
     Byte body[0x3d8];
+#endif
 };
 
 extern "C" void ModalAny(Any*, Modal*, const void*);

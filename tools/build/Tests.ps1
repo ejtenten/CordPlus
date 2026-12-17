@@ -40,13 +40,17 @@ function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
     if ($LASTEXITCODE) { throw 'Catalog tests failed.' }
 }
 
-function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Staged, [string]$Phoenix) {
+function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Staged, [string]$Phoenix, [string]$Phoenix101652) {
     Invoke-ManagedTests -Compiler $Tools.Compiler -Options $Options -Staged $Staged
     Invoke-PluginTests -Tools $Tools -Phoenix $Phoenix
 
     $files = $Options.FileTests
     & $Tools.Compiler /target:exe /out:build\FileTests.exe @files tests\FileTests.cs
     if ($LASTEXITCODE) { throw 'Test compilation failed.' }
-    & .\build\FileTests.exe $Phoenix $Tools.Python
+    & .\build\FileTests.exe $Phoenix $Tools.Python (Get-CurrentReference $Phoenix101652)
     if ($LASTEXITCODE) { throw 'Tests failed.' }
+    & $Tools.Compiler /target:exe /out:build\ProfileMigration.exe @files tests\ProfileMigration.cs
+    if ($LASTEXITCODE) { throw 'Migration test compilation failed.' }
+    & .\build\ProfileMigration.exe $Phoenix (Get-CurrentReference $Phoenix101652)
+    if ($LASTEXITCODE) { throw 'Profile migration failed.' }
 }

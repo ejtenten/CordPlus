@@ -5,7 +5,7 @@ and immutable literals, with a closed set of Phoenix and Windows bindings.
 from struct import unpack_from, pack_into
 
 
-def link(objects, origin, imports):
+def link(objects, origin, imports, host_fixups=None):
     code = bytearray()
     public = dict(imports)
     fixups = []
@@ -52,6 +52,8 @@ def link(objects, origin, imports):
         if target is None:
             raise ValueError(f"Unresolved symbol {names[symbol]}")
         (addend,) = unpack_from("<i", code, pos)
+        if host_fixups is not None and symbol not in local and names[symbol] in imports:
+            host_fixups.append((pos, target))
         # MSVC addresses indexed tables via __ImageBase + ADDR32NB (an RVA).
         # REL32 through REL32_5 use the end of the instruction instead.
         relative_to = 0 if kind == 3 else origin + pos + kind

@@ -9,13 +9,32 @@ extern "C" {
     Any* BannerAny(Any*, void*, const void*);
     void RowHost(void*, const char*, Word, Any*);
     void* AddHost(void*, void*);
+#ifdef CP_101652
+    extern const Byte PluginPages[2];
+    void AllocStart();
+#else
     Word* CloneListener(Word*, Word*);
+#endif
     void DropListener(Word*);
     void DeferSettings(Entity*, void*, void*, Word*);
 }
 
 // Retain Phoenix's own workspace resolver while the settings action is
 // registered. Never retain a pointer to a rendered view or a stack closure.
+#ifdef CP_101652
+// In this profile the UI thread owns both Rc values. Phoenix inlines
+// the two retains before its first allocation, then drops them together.
+extern "C" void RememberSettings(Word* source, Word handler) {
+    if (Badges.listener[0] != source[0] || Badges.listener[2] != source[2]) {
+        ++*reinterpret_cast<Word*>(source[0]);
+        ++*reinterpret_cast<Word*>(source[2]);
+        if (Badges.listener[0]) DropListener(Badges.listener);
+        for (unsigned i = 0; i != 4; ++i) Badges.listener[i] = source[i];
+    }
+    Badges.handler = handler;
+    AllocStart();
+}
+#else
 extern "C" Word* RememberSettings(Word* out, Word* source, Word handler) {
     if (Badges.listener[0] != source[0] || Badges.listener[2] != source[2]) {
         if (Badges.listener[0]) DropListener(Badges.listener);
@@ -24,6 +43,7 @@ extern "C" Word* RememberSettings(Word* out, Word* source, Word handler) {
     Badges.handler = handler;
     return CloneListener(out, source);
 }
+#endif
 
 static void openBadgeSettings(void* window, void* app) {
     if (!window || !app || !Badges.handler || !Badges.listener[2]) return;
@@ -36,8 +56,13 @@ static void openBadgeSettings(void* window, void* app) {
     if (!unsigned(workspace.handle[0])) return;
 
     // OpenUserSettings with an empty target list, no subsection or search,
-    // the same route as CordPlus → Settings and the registered open action.
-    Word action[14] = {0, 8, 0, ~Word(1), 0, 0, 255, 0, 0, 0, 0, 0, 15, Badges.handler};
+    // the same route as CordPlus â†’ Settings and the registered open action.
+#ifdef CP_101652
+    const Word route = PluginPages[1];
+#else
+    constexpr Word route = 15;
+#endif
+    Word action[14] = {0, 8, 0, ~Word(1), 0, 0, 255, 0, 0, 0, 0, 0, route, Badges.handler};
     PromptOpen = 0;
     ShowPlugins = 2;
     static_cast<Byte*>(app)[0x5f0] = 0; // stop propagation to the enclosing row
@@ -197,11 +222,16 @@ __declspec(noinline) static void* addMemberBadge(void* row, Word id) {
     Any child;
     IntoAny(&child, &mark);
     constexpr char key[] = "cordplus-member";
+#ifdef CP_101652
+    alignas(8) Byte host[0x160];
+#else
     alignas(8) Byte host[0x148];
+#endif
     RowHost(host, key, sizeof(key) - 1, &child);
     return AddHost(row, host);
 }
 
+#ifndef CP_101652
 extern "C" Any* ProfileName(Any* out, Div* name, Word id) {
     if (unsigned states = devices(id, Option::profiles)) {
         Div row;
@@ -214,6 +244,8 @@ extern "C" Any* ProfileName(Any* out, Div* name, Word id) {
         IntoAny(out, name);
     return out;
 }
+
+#endif
 
 extern "C" Any* BannerWithBadge(Any* out, void* banner, const void* location, Word id) {
     if (!showBadge(id)) return BannerAny(out, banner, location);

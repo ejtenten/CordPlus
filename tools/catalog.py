@@ -36,8 +36,12 @@ def catalog(folder: Path) -> list[dict]:
     return entries
 
 
-def generate(folder: Path, output: Path) -> None:
+def generate(folder: Path, output: Path, selected=None) -> None:
     entries = catalog(folder)
+    if selected is not None:
+        entries = [spec for spec in entries if spec["id"] in selected]
+        if len(entries) != len(selected):
+            raise ValueError("Unknown plugin in Phoenix profile")
     lines = [
         "// Automatically generated. Edit plugins/catalog.json instead.",
         f"#define CP_COUNT {len(entries)}",

@@ -46,6 +46,13 @@ function Publish-Release([hashtable]$Release, [string]$ImageHash, [string]$IconH
     if ($imageHash -notin $Release.History) {
         Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$imageHash $($Release.Label)"
     }
+    if ((Get-Content -Raw build\101652\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
+        throw 'Missing Phoenix 101652 installed image hash.'
+    }
+    $currentHash = $Matches[1]
+    if ($currentHash -notin $Release.CurrentHistory) {
+        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$currentHash $($Release.Label) 2.0.101652"
+    }
     # Publish only the validated build, next to build.ps1.
     $replacing = Test-Path -LiteralPath $installer -PathType Leaf
     if ($replacing) {

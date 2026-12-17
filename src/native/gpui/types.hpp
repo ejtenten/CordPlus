@@ -1,7 +1,7 @@
 #pragma once
 
 // Windows x64, Phoenix 2.0.101321. All widgets are owned by the GPUI tree.
-// The build resolves these named functions only for the pinned client.
+// The compatibility map requires matching register and field layouts.
 using Word = unsigned long long;
 using Byte = unsigned char;
 

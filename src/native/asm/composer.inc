@@ -1,6 +1,24 @@
 ; This is the initial composer state. Discord's own mention button can
 ; subsequently change the choice and the message sender remains untouched.
 ReplyDefault PROC
+IFDEF CP_101652
+    ; The following instruction consumes the last byte via R14B. Keep
+    ; R13 (the previous selection) intact and publish the choice on stack.
+    mov al, [r14+30h]
+    mov [rbp+28h], al
+    test al, al
+    jz done
+    cmp Flags, 0
+    je done
+    mov rcx, rsi
+    mov rdx, [r14+28h]
+    call QuietReply
+    test al, al
+    jz done
+    mov byte ptr [rbp+28h], 0
+done:
+    mov al, [rbp+28h]
+ELSE
     mov r13b, [r14+30h]
     cmp Flags, 0
     je normal
@@ -15,6 +33,7 @@ ReplyDefault PROC
     xor r13d, r13d
 normal:
     mov al, [r14+31h]
+ENDIF
     jmp ReplyContinue
 ReplyDefault ENDP
 

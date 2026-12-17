@@ -73,7 +73,7 @@ internal static class Program
         try
         {
             Console.WriteLine(
-                app.Installed() ? "CordPlus installed" : "Supported Phoenix " + Settings.Version);
+                app.Installed() ? "CordPlus installed" : "Supported Phoenix " + app.ClientVersion);
             return 0;
         }
         catch (Exception e)

@@ -1,7 +1,9 @@
 # Generated files and local release archives. tools/build/ contains source.
 /build/
 /releases/
-/tests/
+/tests/*
+!/tests/current_test.py
+!/tests/ProfileMigration.cs
 /.work/
 *.exe
 *.dll

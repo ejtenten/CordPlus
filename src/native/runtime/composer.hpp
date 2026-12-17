@@ -32,7 +32,11 @@ extern "C" bool HideTyping(void* client, Word channel) {
 
     ClientRead read;
     ReadClient(&read, client, &ComposerLocation);
+#ifdef CP_101652
+    auto info = FindChannel(read.lock + 0x36a0, &channel);
+#else
     auto info = FindChannel(read.lock + 0x3c60, &channel);
+#endif
     // Like Phoenix's composer, treat types 1, 3 and 18 as private channels.
     // Without a cached channel leave the native notifier alone.
     bool hide = false;

@@ -15,13 +15,33 @@ function Invoke-PluginCompiler([hashtable]$Tools, [switch]$Fixture) {
     }
 }
 
-function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix) {
+function Get-CurrentReference([string]$Path) {
+    if (!$Path) {
+        $Path = '.work\phoenix-2.0.101652.original'
+        if (!(Test-Path -LiteralPath $Path)) {
+            $Path = "$env:LOCALAPPDATA\Discord\phoenix-2.0.101652\Discord.exe"
+        }
+    }
+    if (Test-Path -LiteralPath "$Path.cordplus-original") { $Path += '.cordplus-original' }
+    return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
+}
+
+function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101652) {
+    $current = Get-CurrentReference $Phoenix101652
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
     Invoke-PluginCompiler -Tools $Tools
     & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\settings.obj src\native\settings.asm
     if ($LASTEXITCODE) { throw 'Assembly failed.' }
-    & $Tools.Python tools\build_settings.py $Phoenix
+    New-Item -ItemType Directory -Force build\101652 | Out-Null
+    & $Tools.Python tools\build_settings.py --catalog-101652
+    if ($LASTEXITCODE) { throw 'Invalid 101652 catalog.' }
+    $includes = $Tools.Includes
+    & $Tools.Cpp /nologo /c /utf-8 /std:c++17 /W4 /WX /O2 /Oi /GR- /Zl @includes /Ibuild\101652 /Ibuild /Iplugins /Fobuild\101652\plugins.obj src\native\phoenix_101652.cpp
+    if ($LASTEXITCODE) { throw 'Phoenix 101652 compilation failed.' }
+    & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101652\settings.obj src\native\phoenix_101652.asm
+    if ($LASTEXITCODE) { throw 'Phoenix 101652 assembly failed.' }
+    & $Tools.Python tools\build_settings.py $Phoenix $current
     if ($LASTEXITCODE) { throw 'Unsupported Phoenix binary or build error.' }
 }
 

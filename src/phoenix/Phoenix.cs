@@ -3,6 +3,45 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
+// The folder only identifies a candidate. The original, installed image
+// and backup must all belong to the same verified profile.
+internal sealed class PhoenixProfile
+{
+    internal readonly string Original, CordPlus;
+    internal readonly Action<FileStream> WriteUI;
+    internal readonly string[] Previous;
+
+    internal PhoenixProfile(string original, string cordPlus, Action<FileStream> writeUI, params string[] previous)
+    {
+        Original = original;
+        CordPlus = cordPlus;
+        WriteUI = writeUI;
+        Previous = previous;
+    }
+
+    internal bool Recognizes(string hash)
+    {
+        return hash == Original || hash == CordPlus || Array.IndexOf(Previous, hash) >= 0;
+    }
+}
+
+internal sealed class UnsupportedPhoenixException : IOException
+{
+    internal readonly Version ClientVersion;
+
+    internal UnsupportedPhoenixException(Version version)
+        : base("Phoenix " + version + " was found. This CordPlus release does not recognize its Discord.exe. No files were changed.")
+    {
+        ClientVersion = version;
+    }
+}
+
+internal sealed class PhoenixChangedException : IOException
+{
+    internal PhoenixChangedException(Version version)
+        : base("Discord changed to Phoenix " + version + ". Reopen the installer.") {}
+}
+
 internal sealed partial class Phoenix
 {
     internal static readonly Version VersionNumber = typeof(Phoenix).Assembly.GetName().Version;
@@ -16,9 +55,18 @@ internal sealed partial class Phoenix
     }
 
     internal readonly string Root, Client, Launcher, Original, Data, Removal;
-    internal const string Build = "phoenix-" + Settings.Version;
+    internal readonly Version ClientVersion;
     // Keep the installed image hashes of released builds for in-place upgrades.
     internal static readonly string[] Releases = ReleaseHistory.Hashes;
+    static readonly PhoenixProfile[] Bundled = {
+        new PhoenixProfile(Settings.Original, Settings.CordPlus, Settings.WriteUI, Releases),
+        new PhoenixProfile(Settings101652.Original, Settings101652.CordPlus, Settings101652.WriteUI,
+            ReleaseHistory.CurrentHashes)
+    };
+    readonly PhoenixProfile[] profiles;
+    PhoenixProfile verified;
+    bool installed;
+    internal PhoenixProfile Profile { get { return verified ?? profiles[0]; } }
 
     internal const string InstallerMutex = @"Local\CordPlus-Settings-Installer";
 
@@ -28,14 +76,71 @@ internal sealed partial class Phoenix
         return new Phoenix(Path.Combine(local, "Discord"));
     }
 
-    internal Phoenix(string root)
+    internal Phoenix(string root) : this(root, Bundled) {}
+
+    internal Phoenix(string root, PhoenixProfile[] supported)
     {
+        profiles = supported;
         Root = Path.GetFullPath(root);
         Launcher = Path.Combine(Root, "Discord.exe");
-        Client = Path.Combine(Root, Build, "Discord.exe");
-        Original = Client + ".cordplus-original";
+        // Report access errors inside Inspect, where setup can display them.
+        try { ClientVersion = LatestVersion(); }
+        catch (IOException) {}
+        catch (UnauthorizedAccessException) {}
+        if (ClientVersion != null)
+        {
+            Client = ClientPath(ClientVersion);
+            Original = Client + ".cordplus-original";
+        }
         Data = Path.Combine(Path.GetDirectoryName(Root), "CordPlus");
         Removal = Path.Combine(Data, "Uninstall.exe");
+    }
+
+    internal Phoenix Refresh()
+    {
+        return new Phoenix(Root, profiles);
+    }
+
+    string ClientPath(Version version)
+    {
+        return Path.Combine(Root, "phoenix-" + version, "Discord.exe");
+    }
+
+    // The launcher can roll back or leave a higher, inactive folder on disk.
+    // Read only a numeric version from its state, never a path.
+    Version LauncherTarget()
+    {
+        string state = Path.Combine(Root, "install-state");
+        if (!Directory.Exists(state)) return null;
+        Regular(state);
+        string path = Path.Combine(state, "phoenix.toml");
+        if (!File.Exists(path)) return null;
+        Regular(path);
+        var target = Regex.Match(File.ReadAllText(path),
+            @"(?m)^[ \t]*next[ \t]*=[ \t]*([""'])([0-9.]+)\1[ \t]*(?:#.*)?\r?$");
+        Version number;
+        string label = target.Groups[2].Value;
+        return Version.TryParse(label, out number) && number.ToString() == label ? number : null;
+    }
+
+    Version LatestVersion()
+    {
+        if (!Directory.Exists(Root)) return null;
+        Regular(Root);
+        var target = LauncherTarget();
+        if (target != null) return File.Exists(ClientPath(target)) ? target : null;
+        Version latest = null;
+        foreach (string dir in Directory.EnumerateDirectories(Root, "phoenix-*"))
+        {
+            string label = Path.GetFileName(dir).Substring("phoenix-".Length);
+            Version number;
+            if (!Version.TryParse(label, out number) || number.ToString() != label ||
+                (latest != null && number <= latest) ||
+                !File.Exists(Path.Combine(dir, "Discord.exe")))
+                continue;
+            latest = number;
+        }
+        return latest;
     }
 
     internal static string Hash(Stream stream)
@@ -65,25 +170,26 @@ internal sealed partial class Phoenix
 
     private void CheckVersion()
     {
-        if (!File.Exists(Launcher) || !File.Exists(Client))
-            throw new IOException(
-                "Install Discord Phoenix " + Settings.Version + " (x64) in " + Root + " to continue.");
+        if (!File.Exists(Launcher))
+            throw new IOException("Discord launcher not found in " + Root + ". Install Discord for this user.");
+        Version latest = LatestVersion();
+        if (latest == null)
+        {
+            Version pending = LauncherTarget();
+            if (pending != null) throw new PhoenixChangedException(pending);
+        }
+        if (latest == null)
+            throw new IOException("No Phoenix client found in " + Root + ". Enable Phoenix and open Discord once.");
+        if (latest != ClientVersion || !File.Exists(Client))
+            throw new PhoenixChangedException(latest);
         Regular(Root);
         Regular(Launcher);
         Regular(Path.GetDirectoryName(Client));
         Regular(Client);
-        var target = new Version(Settings.Version);
-        foreach (string dir in Directory.GetDirectories(Root, "phoenix-*"))
-        {
-            Version v;
-            if (Version.TryParse(Path.GetFileName(dir).Substring(8), out v) && v > target &&
-                File.Exists(Path.Combine(dir, "Discord.exe")))
-                throw new IOException(
-                    "Phoenix " + v + " is newer than the supported version (" + Settings.Version + ").");
-        }
         string config = Path.Combine(Root, "launcher_settings.toml");
+        if (File.Exists(config)) Regular(config);
         if (!File.Exists(config) ||
-            !Regex.IsMatch(File.ReadAllText(config), @"(?m)^\s*distribution\s*=\s*""phoenix""\s*(?:#.*)?$"))
+            !Regex.IsMatch(File.ReadAllText(config), @"(?m)^[ \t]*distribution[ \t]*=[ \t]*(?:""phoenix""|'phoenix')[ \t]*(?:#.*)?\r?$"))
             throw new IOException(
                 "Enable Phoenix in Discord settings and open Discord once before installing CordPlus.");
     }
@@ -92,35 +198,53 @@ internal sealed partial class Phoenix
     {
         CheckVersion();
         string current = Hash(Client);
-        if (current != Settings.Original && current != Settings.CordPlus &&
-            Array.IndexOf(Releases, current) < 0)
-            throw new IOException(
-                "The Discord file does not match a supported build. No files were changed.");
+        CheckVersion();
+        var profile = Array.Find(profiles, p => p.Recognizes(current));
+        if (profile == null && verified != null && verified.Recognizes(current)) profile = verified;
+        if (profile == null && profiles == Bundled) profile = ResolveProfile(current);
+        if (profile == null) throw new UnsupportedPhoenixException(ClientVersion);
+        if (verified != null && verified != profile)
+            throw new IOException("Discord changed during setup. Reopen the installer.");
         if (File.Exists(Original))
         {
             Regular(Original);
-            if (Hash(Original) != Settings.Original)
+            if (Hash(Original) != profile.Original)
                 throw new IOException(
                     "The original backup failed verification. Repair Discord and try again.");
         }
-        else if (current != Settings.Original)
+        else if (current != profile.Original)
             throw new IOException("The original backup is missing. Run the Discord installer to restore it.");
+        verified = profile;
+        installed = current == profile.CordPlus;
+        if (installed)
+        {
+            var file = new FileInfo(Client);
+            installedWrite = file.LastWriteTimeUtc;
+            installedLength = file.Length;
+        }
         return current;
     }
 
     internal bool Installed()
     {
-        return Inspect() == Settings.CordPlus;
+        return Inspect() == Profile.CordPlus;
     }
 
     // Prepare everything first, before asking the desktop client to exit.
-    // The input, output and backup hashes are all pinned at compile time.
+    // Both the bundled and relocated paths pin the input, output and backup
+    // before a live file can be replaced.
     internal void Change(bool install, Action close, bool reinstall = false)
     {
         string before = Inspect();
-        if (reinstall && (!install || before != Settings.CordPlus))
+        ApplyVerified(before, install, close, reinstall);
+    }
+
+    void ApplyVerified(string before, bool install, Action close, bool reinstall)
+    {
+        var profile = Profile;
+        if (reinstall && (!install || before != profile.CordPlus))
             throw new IOException("CordPlus changed since setup opened. Reopen the installer and try again.");
-        if (!reinstall && before == (install ? Settings.CordPlus : Settings.Original))
+        if (!reinstall && before == (install ? profile.CordPlus : profile.Original))
             return;
         string stage =
             Path.Combine(Path.GetDirectoryName(Client), "CordPlus-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -129,17 +253,18 @@ internal sealed partial class Phoenix
         {
             if (install)
             {
-                using (var input = File.OpenRead(before == Settings.Original ? Client : Original))
+                using (var input = File.OpenRead(before == profile.Original ? Client : Original))
                 using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                 {
                     created = true;
                     input.CopyTo(output, 1024 * 1024);
-                    Settings.WriteUI(output);
+                    profile.WriteUI(output);
                     output.Flush(true);
-                    if (Hash(output) != Settings.CordPlus)
+                    if (Hash(output) != profile.CordPlus)
                         throw new IOException("The new Discord file failed verification.");
                 }
             }
+            CheckVersion();
             close();
             if (Inspect() != before)
                 throw new IOException("Discord changed during setup. Please try again.");

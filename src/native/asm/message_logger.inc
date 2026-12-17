@@ -22,13 +22,22 @@ CachedDeletion ENDP
 ; event list's length and must follow any refreshes appended for a batch.
 DeletedEvents PROC
     mov rcx, rdi
+IFDEF CP_101652
+    lea rdx, [rbp+8F0h]
+    mov r8, [rbp+968h]
+ELSE
     lea rdx, [rbp+8E0h]
     mov r8, [rbp+948h]
+ENDIF
     call RefreshDeleted
     test al, al
     jnz NotificationsDone
     mov rsi, [rdi+10h]
+IFDEF CP_101652
+    mov rax, [rbp+900h]
+ELSE
     mov rax, [rbp+8F0h]
+ENDIF
     jmp NotifyDeletes
 DeletedEvents ENDP
 
@@ -37,7 +46,11 @@ DeletedStyle PROC
     mov [rsp+20h], rcx
     mov [rsp+28h], rdx
     mov rcx, rdx
+IFDEF CP_101652
+    mov rdx, [rbp+1F8h]
+ELSE
     mov rdx, [rbx+1F8h]
+ENDIF
     call MarkDeleted
     mov rcx, [rsp+20h]
     mov rdx, [rsp+28h]
@@ -47,13 +60,20 @@ DeletedStyle ENDP
 
 DeletedText PROC
     movups xmm0, [rsi]
+IFDEF CP_101652
+    movaps [rbp-30h], xmm0
+    mov rcx, [r15+1F8h]
+    lea rdx, [rbp-30h]
+ELSE
     movaps [rbp+20h], xmm0
     mov rcx, [r15+1F8h]
     lea rdx, [rbp+20h]
+ENDIF
     call MarkText
     jmp TextReady
 DeletedText ENDP
 
+IFNDEF CP_101652
 ; The timeline separately tracks the pointer over a row and a held-open
 ; toolbar. The other caller (preview) only supplies the latter. Only read
 ; the outer frame after checking the exact return site for this layout.
@@ -145,3 +165,4 @@ ordinaryMenu:
     lea rdi, [rbp+368h]
     jmp BuildMenu
 MessageMenu ENDP
+ENDIF

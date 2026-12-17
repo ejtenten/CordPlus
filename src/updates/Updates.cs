@@ -26,6 +26,8 @@ internal static class Updates
         [DataMember]
         public string discordPhoenix { get; set; }
         [DataMember]
+        public string[] discordPhoenixVersions { get; set; }
+        [DataMember]
         public string downloadUrl { get; set; }
         [DataMember]
         public int size { get; set; }
@@ -43,13 +45,13 @@ internal static class Updates
         return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
     }
 
-    internal static Release Newer(byte[] json, Version installed)
+    internal static Release Newer(byte[] json, Version installed, string phoenix = Settings.Version)
     {
-        var release = ReadRelease(json);
+        var release = ReadRelease(json, phoenix);
         return release != null && Parse(release.version) > installed ? release : null;
     }
 
-    internal static Release ReadRelease(byte[] json)
+    internal static Release ReadRelease(byte[] json, string phoenix = Settings.Version)
     {
         if (json == null || json.Length > FeedLimit)
             return null;
@@ -64,7 +66,9 @@ internal static class Updates
             return null;
         }
         if (info == null || info.platform != "windows" || info.architecture != "x64" ||
-            info.discordPhoenix != Settings.Version || info.size <= ReleasePackage.SignatureLength ||
+            (info.discordPhoenix != phoenix && (info.discordPhoenixVersions == null ||
+                Array.IndexOf(info.discordPhoenixVersions, phoenix) < 0)) ||
+            info.size <= ReleasePackage.SignatureLength ||
             info.size > ReleasePackage.MaxInstaller || !Regex.IsMatch(info.sha256 ?? "", @"\A[a-f0-9]{64}\z"))
             return null;
         Version target = Parse(info.version);
@@ -98,12 +102,14 @@ internal static class Updates
                 StringComparison.OrdinalIgnoreCase) ||
             !app.Starting())
             return null;
-        return Check(Phoenix.VersionNumber, FetchFeed, () => app.Installed() && app.Starting());
+        return Check(Phoenix.VersionNumber, FetchFeed, () => app.Installed() && app.Starting(),
+            app.ClientVersion.ToString());
     }
 
-    internal static Release Check(Version current, Func<byte[]> fetchFeed, Func<bool> eligible)
+    internal static Release Check(Version current, Func<byte[]> fetchFeed, Func<bool> eligible,
+        string phoenix = Settings.Version)
     {
-        Release release = Newer(fetchFeed(), current);
+        Release release = Newer(fetchFeed(), current, phoenix);
         return release != null && eligible() ? release : null;
     }
 }

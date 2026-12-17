@@ -108,6 +108,12 @@ internal static class InstallerTests
     {
         int elapsed = 0, polls = 0;
         Action<int> wait = ms => elapsed += ms;
+        UpdateMonitor.AfterExit(() => ++polls == 4, wait);
+        Check(polls == 4 && elapsed == 3000, "Allow a late launcher transition after Phoenix exits");
+        elapsed = polls = 0;
+        UpdateMonitor.AfterExit(() => false, wait);
+        Check(elapsed == 8000, "Bounded update grace period");
+        elapsed = polls = 0;
         Check(Phoenix.WaitForClient(
                   () =>
                   {
@@ -290,6 +296,7 @@ internal static class InstallerTests
         Render(scene, "loading");
         view.Ready(Settings.Original);
         State(scene, "Install", false, "install");
+        Check(scene.FindName("KeepAfterUpdate") == null, "Automatic maintenance has no checkbox");
         view.Ready("earlier release");
         State(scene, "Update", true, "update");
         view.Ready(Settings.CordPlus);
@@ -302,6 +309,32 @@ internal static class InstallerTests
             "The original backup is missing. Run the Discord installer to restore it.");
         State(scene, "Close", false, "error");
         view.Close();
+
+        var current = new PhoenixProfile(Settings101652.Original, Settings101652.CordPlus,
+            Settings101652.WriteUI);
+        var modern = new Installer(new Phoenix(Path.GetFullPath(@"build\fixture\Discord"), new[] { current }));
+        modern.Ready(current.Original);
+        State(modern.Scene, "Install", false, "101652-install");
+        modern.Ready("earlier release");
+        State(modern.Scene, "Update", true, "101652-update");
+        modern.Ready(current.CordPlus);
+        State(modern.Scene, "Reinstall", true, "101652-reinstall");
+        Check(modern.Scene.FindName("BackgroundMode") == null, "No extra installer actions");
+        Success(modern, Installer.Operation.Install, "CordPlus installed", "101652-success");
+        Success(modern, Installer.Operation.Update, "CordPlus updated", "101652-updated");
+        Success(modern, Installer.Operation.Reinstall, "CordPlus reinstalled", "101652-reinstalled");
+        modern.Close();
+
+        var other = new Installer(new Phoenix(Path.GetFullPath(@"build\fixture\Discord")));
+        var unknown = new UnsupportedPhoenixException(new Version("2.0.200000"));
+        other.ShowCompatibility(unknown);
+        Check(((TextBlock)other.Scene.FindName("Detail")).Text.Contains("2.0.200000") &&
+              (string)((Button)other.Scene.FindName("Primary")).Content == "Close" &&
+              ((Button)other.Scene.FindName("Remove")).Visibility == Visibility.Collapsed,
+              "Unrecognized Phoenix offers only Close");
+        Render(other.Scene, "compatibility");
+        Check(other.Scene.FindName("BackgroundMode") == null, "No standalone mode");
+        other.Close();
 
         var motion = new Installer(new Phoenix(Path.GetFullPath(@"build\fixture\Discord")));
         scene = motion.Scene;

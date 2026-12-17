@@ -14,6 +14,10 @@ static void consequence(Any* row, void* app, unsigned glyph, const char (&name)[
                         bool last = false) {
     auto title = literal(name);
     auto detail = literal(body);
+#ifdef CP_101652
+    // Seven entries precede all three confirmation icons in this profile.
+    glyph += 7;
+#endif
     ConfirmRow(row, glyph, &title, &detail, last, app);
 }
 

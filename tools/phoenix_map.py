@@ -1,0 +1,146 @@
+"""Reproduce the portable Phoenix UI reference from a verified clean client.
+
+Store digests and short search keys, not a copy of the original functions.
+Only PC-relative 32-bit operands vary. Registers, stack slots, object offsets,
+short branches and ordinary immediates are part of the digest.
+"""
+
+import argparse
+import hashlib
+import mmap
+from pathlib import Path
+import re
+from struct import unpack_from
+
+from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_GRP_BRANCH_RELATIVE, CS_OP_MEM
+from capstone.x86_const import X86_REG_RIP
+
+from phoenix_profile import CATEGORY_COUNT, ORIGINAL, SETTINGS, selected_widgets
+import phoenix_101652 as current
+
+MAP = Path(__file__).resolve().parents[1] / "src" / "phoenix" / "phoenix.map"
+BIAS = 0xC00
+TEXT_END = 0x115F6400
+DECODER = Cs(CS_ARCH_X86, CS_MODE_64)
+DECODER.detail = True
+
+
+def points(modern=False):
+    if modern:
+        for rva, raw, name in current.WIDGETS:
+            yield "site", name, rva, bytes.fromhex(raw)
+        yield "count", "CategoryCount", current.CATEGORY_COUNT, b"\x05"
+        for name, rva in current.SETTINGS.items():
+            if rva < current.TEXT_END + BIAS:
+                yield "host", name, rva, None
+        return
+    catalog = dict.fromkeys(("CheckPlugin", "PaintBackground", "MessageClock", "ImageZoomLimit"), 1)
+    for rva, raw, name in selected_widgets(catalog):
+        yield "site", name, rva, bytes.fromhex(raw)
+    yield "count", "CategoryCount", CATEGORY_COUNT, b"\x05"
+    yield "host", "AlternateTimeTarget", 0x6B736B8, None
+    for name, rva in SETTINGS.items():
+        if rva < TEXT_END + BIAS:
+            yield "host", name, rva, None
+
+
+def instructions(image, rva, left, right):
+    # Decode forwards from a boundary that reaches the known instruction.
+    # Never begin the second half inside a masked operand.
+    pos = rva - BIAS
+    for extra in range(16):
+        off = pos - left - 16 - extra
+        prefix = list(DECODER.disasm(image[off:pos], off))
+        if prefix and prefix[-1].address + prefix[-1].size == pos:
+            yield from prefix
+            break
+    yield from DECODER.disasm(image[pos : pos + right + 15], pos)
+
+
+def record(image, kind, name, rva, original, modern=False):
+    pos = rva - BIAS
+    if original and image[pos : pos + len(original)] != original:
+        raise ValueError(f"{name} disagrees with phoenix_profile.py")
+    left, right = 32, 80
+    # Rust monomorphizations can have identical short prologues. Include
+    # more context for the points that collide on the reference client.
+    if name in {
+        "SettingsListener", "RowHost", "DropListener", "Grayscale", "MenuCommandItem",
+        "PushMenuItem", "FindChannel", "AddBadge", "AddLabel", "Background", "AddButton",
+        "ModalBody", "AddSearch", "SetTitle", "DropSidebarItems",
+    }:
+        left, right = 192, 384
+    if name in {"SettingsListener", "MenuCommandItem", "AddSearch", "SetTitle"}:
+        left, right = 1024, 1024
+    if name == "AddSearch" or (name == "SettingsListener" and rva < 0x100000):
+        left, right = 4096, 4096
+    if modern and name in {"SelectRow", "RowClick", "TextBlock"}:
+        left, right = 512, 512
+    if modern and name == "MenuItemId":
+        left, right = 1024, 1024
+    if kind == "count":
+        # This one point denotes the immediate, not the instruction start.
+        left, right = 16, 16
+    start = pos - left
+    data = bytearray(image[start : pos + right])
+    mask = bytearray(len(data))
+    offsets = []
+    if kind != "count":
+        for ins in instructions(image, rva, left, right):
+            if ins.group(CS_GRP_BRANCH_RELATIVE) and ins.imm_size == 4:
+                offset = ins.imm_offset
+            elif ins.disp_size == 4 and any(
+                op.type == CS_OP_MEM and op.mem.base == X86_REG_RIP for op in ins.operands
+            ):
+                offset = ins.disp_offset
+            else:
+                continue
+            i = ins.address + offset - start
+            if 0 <= i <= len(data) - 4:
+                offsets.append(str(i))
+                mask[i : i + 4] = b"\1" * 4
+                data[i : i + 4] = bytes(4)
+    # Eight literal bytes to prefilter the full SHA-256 comparison.
+    candidates = [m.start() for m in re.finditer(rb"(?=\0{8})", mask)]
+    key = max(candidates, key=lambda i: (len(set(data[i : i + 8])), -abs(i - left)))
+    target = 0
+    if kind == "site" and original[0] in (0xE8, 0xE9):
+        target = rva + 5 + unpack_from("<i", original, 1)[0]
+    if kind == "site" and name in ("Gear", "NextCategory"):
+        target = rva + 7 + unpack_from("<i", original, 3)[0]
+    return " ".join(map(str, (
+        kind, name, f"{rva:x}", left, len(data), key, data[key : key + 8].hex(),
+        hashlib.sha256(data).hexdigest(), ",".join(offsets) or "-", f"{target:x}",
+    )))
+
+
+def describe(image, modern=False):
+    if hashlib.sha256(image).hexdigest() != (current.ORIGINAL if modern else ORIGINAL):
+        raise ValueError("Reference must be the verified, unmodified Phoenix image")
+    header = bytearray(image[:0x400])
+    for off, size in ((0x80, 4), (0xD0, 4), (0x120, 8)):
+        header[off : off + size] = bytes(size)
+    yield "header " + hashlib.sha256(header).hexdigest()
+    # The current writer needs the original import slots, category descriptors,
+    # table and data layout. Never infer them from matches in the code section.
+    start, end = (current.TEXT_END, current.DATA_END) if modern else (TEXT_END, 0x1C7E1E00)
+    yield "data " + hashlib.sha256(memoryview(image)[start:end]).hexdigest()
+    for point in points(modern):
+        yield record(image, *point, modern=modern)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--current", action="store_true")
+    args = parser.parse_args()
+    if args.current:
+        MAP = MAP.with_name("phoenix_101652.map")
+    with args.reference.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as image:
+        result = "\n".join(describe(image, args.current)) + "\n"
+    if args.write:
+        MAP.write_text(result, encoding="ascii", newline="\n")
+    elif result != MAP.read_text(encoding="ascii"):
+        raise SystemExit("Phoenix reference map is out of sync")
+    print("Verified", MAP)

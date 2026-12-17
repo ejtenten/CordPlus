@@ -80,7 +80,12 @@ static unsigned tint(unsigned state) {
 }
 
 static void* addIndicators(void* row, Word id, Option location) {
+    // Screen, MobilePhone, GlobeEarth, GameController in the host icon table.
+#ifdef CP_101652
+    constexpr unsigned short glyphs[] = {544, 413, 321, 318};
+#else
     constexpr unsigned short glyphs[] = {537, 406, 314, 311};
+#endif
     unsigned states = devices(id, location);
     for (unsigned i = 0; states && i < 4; ++i, states >>= 2) {
         if (!(states & 3)) continue;

@@ -1,4 +1,4 @@
-"""Version-specific layout of the single supported Windows x64 build."""
+"""Reference Phoenix x64 layout used to generate and verify the portable UI map."""
 
 VERSION = "2.0.101321"
 ORIGINAL = "fac6bd3e5632a0a7f4cd810a9b1db23590eda81123a78bdd0446c4794746d1bc"
@@ -6,7 +6,12 @@ UI = 0x1DF38000
 STATE = UI + 0x14000
 STATE_SIZE = 0x121000
 END_OF_SECTIONS = 0x1DF27C00
-CF_TABLE = 0x178E4F5C - 0xC00
+TEXT_END = 0x115F6400
+DATA_END = 0x1C7E1E00
+CATEGORY_COUNT = 0x2F7952
+CF_DIRECTORY = 0x17860910
+CF_RVA = 0x178E4F5C
+CF_TABLE = CF_RVA - 0xC00
 CF_COUNT = 214626
 CF_SIZE = CF_COUNT * 4
 SETTINGS = {

@@ -12,16 +12,20 @@ from unicorn.x86_const import (
     UC_X86_REG_RAX as A,
 )
 
-from build_settings import BUILD, SETTINGS, STATE, UI, link_settings
+from build_settings import BUILD, legacy, current, link_settings
 
 
 class SettingsFixture:
     """Run a render or click with a fresh layout and a persistent set of preferences."""
 
-    def __init__(self, image, is_release):
+    def __init__(self, image, is_release, modern=False):
         self.release = is_release
+        self.modern = modern
+        profile = current if modern else legacy
+        SETTINGS, STATE, UI = profile.SETTINGS, profile.STATE, profile.UI
         self.version, self.display = (BUILD / "version.h").read_text("ascii").split('"')[1::2]
-        code, self.symbols = link_settings() if self.release else link_settings(BUILD / "fixture")
+        folder = BUILD / "101652" if modern else BUILD if self.release else BUILD / "fixture"
+        code, self.symbols = link_settings(folder, profile=profile)
         self.engine = Uc(UC_ARCH_X86, UC_MODE_64)
         self.reg, self.put = self.engine.reg_read, self.engine.reg_write
         self.read, self.write = self.engine.mem_read, self.engine.mem_write
@@ -73,9 +77,13 @@ class SettingsFixture:
                 "MakeLabel",
                 "AddLabel",
                 "DropSidebarItems",
-            ]
+            ] if key in SETTINGS
         }
-        self.calls.update({0x1320: "AllocGuard", 0x63E4100: "AllocateHover", 0xA059B51: "GrowModal"})
+        if modern:
+            self.calls.update({SETTINGS["AllocStart"]: "AllocGuard", SETTINGS["AllocBytes"]: "AllocBytes",
+                               SETTINGS["TitleBody"]: "SetTitle", 0xD42350: "GrowModal"})
+        else:
+            self.calls.update({0x1320: "AllocGuard", 0x63E4100: "AllocateHover", 0xA059B51: "GrowModal"})
         imports = ("Env", "Launch", "WaitProcess", "CloseObject", "Dialog", "Attributes")
         for region in {
             v & ~4095 for v in [*self.calls, SETTINGS["__security_cookie"], *(SETTINGS[k] for k in imports)]
@@ -94,8 +102,12 @@ class SettingsFixture:
             "ModalBody",
             "ModalFooter",
         )
-        pages = {SETTINGS[key] & ~4095 for key in native}
-        for page in pages | {(SETTINGS["MakeStyle"] & ~4095) + 4096, 0x85CC000}:
+        pages = {SETTINGS[key] & ~4095 for key in native if key in SETTINGS}
+        if modern:
+            pages.update({0xA972000, 0x918A000, 0x916F000})
+        else:
+            pages.update({(SETTINGS["MakeStyle"] & ~4095) + 4096, 0x85CC000})
+        for page in pages:
             self.engine.mem_map(page, 4096)
             self.write(page, image[page - 0xC00 : page + 0x400])
         for i, key in enumerate(imports):
@@ -356,8 +368,11 @@ class SettingsFixture:
         if name == "SettingsFrame" and self.release:
             assert self.observed.pop("settingsMarker")
         if name == "GrowModal":
-            assert self.reg(D) == 0 and self.reg(R8) == 1 and self.reg(R9) == 8
-            assert self.word(self.reg(SP) + 40) == 32
+            if self.modern:
+                assert self.word(self.reg(C)) == self.word(self.reg(C) + 16) == 0
+            else:
+                assert self.reg(D) == 0 and self.reg(R8) == 1 and self.reg(R9) == 8
+                assert self.word(self.reg(SP) + 40) == 32
             self.write(self.reg(C), struct.pack("<QQ", 1, 0x60A000 + len(self.captures) * 32))
         if name == "ModalAny" and self.switches:
             modal = self.reg(D)
@@ -381,7 +396,8 @@ class SettingsFixture:
             )
             self.observed["rows"].append((self.reg(D) & 65535, self.read(self.reg(SP) + 40, 1)[0]))
         if name == "ConfirmModal":
-            assert self.observed["rows"] == [(0x286, 0), (0x27F, 0), (0x20E, 1)]
+            expected = (0x28D, 0x286, 0x215) if self.modern else (0x286, 0x27F, 0x20E)
+            assert self.observed["rows"] == list(zip(expected, (0, 0, 1)))
             self.observed["rows"].clear()
             assert self.label(self.reg(D)) == b"Uninstall CordPlus?"
             self.button(self.reg(R9), 65)
@@ -446,7 +462,7 @@ class SettingsFixture:
             self.observed[name] = bytes(self.read(self.word(s + 8), self.word(s + 16)))
             self.layout.append(self.observed[name])
         if name == "Allocate":
-            assert self.reg(C) == 8 and self.reg(D) == 32
+            assert (self.reg(C), self.reg(D)) == ((32, 8) if self.modern else (8, 32))
         if name == "SwitchDiv" and "option" in self.observed:
             key, enabled = self.observed.pop("option")
             box = self.word(self.reg(D) + 0x240)
@@ -519,6 +535,9 @@ class SettingsFixture:
         if address not in self.calls:
             return
         name = self.calls[address]
+        if name == "AllocBytes":
+            assert self.reg(D) == 8 and self.reg(C) in (0x280, 32)
+            name = "AllocateHover" if self.reg(C) == 0x280 else "Allocate"
         assert self.reg(SP) % 16 == 8
         if name == "memcpy":
             self.write(self.reg(C), bytes(self.read(self.reg(D), self.reg(R8))))

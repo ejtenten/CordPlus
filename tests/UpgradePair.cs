@@ -32,7 +32,10 @@ internal static class UpgradePair
     {
         var old = Assembly.Load(File.ReadAllBytes(args[0]));
         var next = Assembly.Load(File.ReadAllBytes(args[1]));
-        Check(next.GetName().Version > old.GetName().Version, "Upgrading to a newer release");
+        if (args.Length == 5 && args[4] == "--rebuild")
+            Check(next.GetName().Version == old.GetName().Version, "Testing a rebuild of the same version");
+        else
+            Check(next.GetName().Version > old.GetName().Version, "Upgrading to a newer release");
         var original = Path.GetFullPath(args[2]);
         string version = old.GetName().Version.ToString();
         var temp = Directory.CreateDirectory(Path.Combine("build", "pair-" + Guid.NewGuid().ToString("N")));
@@ -40,10 +43,15 @@ internal static class UpgradePair
         {
             string root = Directory.CreateDirectory(Path.Combine(temp.FullName, "Discord")).FullName;
             Type prior = old.GetType("Phoenix", true);
-            object app = Instance(prior, root);
-            string client = (string)prior.GetField("Client", Methods).GetValue(app);
+            // Installers with multiple profiles select an existing complete
+            // folder in their constructor. Populate it before creating Phoenix.
+            var phoenixVersion = args.Length > 3 ? new Version(args[3]) : new Version("2.0.101321");
+            string folderName = "phoenix-" + phoenixVersion;
+            string client = Path.Combine(root, folderName, "Discord.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(client));
             File.Copy(original, client);
+            object app = Instance(prior, root);
+            Check((string)prior.GetField("Client", Methods).GetValue(app) == client, "Selected " + folderName);
             File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = \"phoenix\"");
             File.WriteAllText(Path.Combine(root, "Discord.exe"), "fake launcher");
             // The old installer used two extra arguments for unattended rollback.
@@ -86,12 +94,28 @@ internal static class UpgradePair
             Call(after, fresh, "PrepareRemoval");
             var checker = (string)Call(after, fresh, "Updater", next.GetName().Version);
             Call(after, fresh, "CleanUpdates", checker);
-            Check(closes == 1 && (bool)Call(after, fresh, "Installed"),
+            Check(closes == 1 && (bool)Call(after, fresh, "Installed") &&
+                      (string)Call(after, fresh, "Inspect") != expected,
                 "Manually upgraded to " + next.GetName().Version);
             Check(File.ReadAllText(background) == "saved layout and image bytes", "Preserved saved background");
             Check(File.ReadAllText(prefs) == "[Plugins]\r\nmessage_logger=1\r\n" && File.Exists(checker) &&
-                      Directory.GetFiles(Path.GetDirectoryName(checker), "Update-*.exe").Length == 1,
+                      Directory.GetFiles(Path.GetDirectoryName(checker), "Update-*.exe").Length == 1 &&
+                      File.ReadAllBytes(checker).SequenceEqual(File.ReadAllBytes(args[1])),
                 "Preserved preferences and kept only the new local checker");
+            if (after.GetMethod("KeepOnNewBuild", Methods) != null)
+            {
+                // Simulate a launcher moving the same verified executable to a new folder.
+                var folder = Directory.CreateDirectory(Path.Combine(root, "phoenix-3.0.200000"));
+                string moved = Path.Combine(folder.FullName, "Discord.exe");
+                File.Copy(original, moved);
+                Check((bool)Call(after, fresh, "KeepOnNewBuild"), "Migrated to the new Phoenix folder");
+                object migrated = Instance(after, root);
+                Check((string)after.GetField("Client", Methods).GetValue(migrated) == moved &&
+                      (bool)Call(after, migrated, "Installed") && File.Exists(moved + ".cordplus-original") &&
+                      File.ReadAllText(background) == "saved layout and image bytes" &&
+                      File.ReadAllText(prefs) == "[Plugins]\r\nmessage_logger=1\r\n",
+                    "Verified migration of the same executable and retained user data");
+            }
         }
         finally
         {

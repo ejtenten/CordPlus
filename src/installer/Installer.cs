@@ -4,7 +4,7 @@ using System.Windows;
 
 internal sealed partial class Installer : Window
 {
-    readonly Phoenix phoenix;
+    Phoenix phoenix;
     internal enum Operation
     {
         Install,
@@ -21,9 +21,10 @@ internal sealed partial class Installer : Window
         CreateView();
         primary.Click += async (sender, e) =>
         {
+            if (working) return;
             if (finished)
                 Close();
-            else if (!working)
+            else
                 await ApplyChange(operation);
         };
         remove.Click += async (sender, e) =>
@@ -40,25 +41,61 @@ internal sealed partial class Installer : Window
         Loaded += async (sender, e) =>
         {
             StartMotion();
+            await InspectClient();
+        };
+    }
+
+    async Task InspectClient()
+    {
+        finished = applying = false;
+        heading.Text = "CordPlus";
+        Wait("Checking Discord Phoenix");
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
             try
             {
+                if (attempt > 0)
+                {
+                    await Task.Delay(1000);
+                    if (!IsLoaded) return;
+                }
+                phoenix = phoenix.Refresh();
                 string fingerprint = await Task.Run(() => phoenix.Inspect());
                 if (IsLoaded)
                     Ready(fingerprint);
+                return;
+            }
+            catch (PhoenixChangedException ex)
+            {
+                if (!IsLoaded) return;
+                if (attempt < 2) continue;
+                Finish("Setup unavailable", ex.Message);
+                return;
+            }
+            catch (UnsupportedPhoenixException ex)
+            {
+                if (IsLoaded) ShowCompatibility(ex);
+                return;
             }
             catch (Exception ex)
             {
                 if (IsLoaded)
                     Finish("Setup unavailable", ex.Message);
+                return;
             }
-        };
+        }
+    }
+
+    internal void ShowCompatibility(UnsupportedPhoenixException error)
+    {
+        Finish("Phoenix " + error.ClientVersion, error.Message);
     }
 
     internal void Ready(string fingerprint)
     {
-        if (fingerprint == Settings.Original)
+        if (fingerprint == phoenix.Profile.Original)
             operation = Operation.Install;
-        else if (fingerprint == Settings.CordPlus)
+        else if (fingerprint == phoenix.Profile.CordPlus)
             operation = Operation.Reinstall;
         else
             operation = Operation.Update;

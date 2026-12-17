@@ -9,7 +9,11 @@ Gear ENDP
 ; UserSettings owns the entire settings frame, independently of PageScroller.
 ; Forward the live view context as the fourth argument.
 FrameWithPrompt PROC
+IFDEF CP_101652
+    mov r9, [rbp+0CA0h]
+ELSE
     mov r9, [rbp+8D0h]
+ENDIF
     jmp RenderFrame
 FrameWithPrompt ENDP
 
@@ -17,9 +21,17 @@ FrameWithPrompt ENDP
 ; its six-record table. Give the extra group one iteration without advancing
 ; the native cursor. The regular page-list filter and destructor still run.
 NextCategory PROC
+IFDEF CP_101652
+    ; A filtered group advances without restoring RCX.
+    mov rcx, [rbp+GroupIndex]
+ENDIF
     cmp rcx, AfterGames
     jne existing
+IFDEF CP_101652
+    cmp byte ptr [rbp+14B0h], 0
+ELSE
     cmp byte ptr [rbp+1478h], 0       ; no entry in Discord's search index
+ENDIF
     jne searching
     sub rsi, 40h
     lea rax, PluginPages
@@ -46,20 +58,29 @@ Heading ENDP
 ; The sidebar has finished building one AnyElement per menu item.
 ; Pass the output vector along with the native menu iterator.
 SidebarRows PROC
+IFDEF CP_101652
+    lea rdx, [rbp+418h]
+ELSE
     lea rdx, [rbp+228h]
+ENDIF
     jmp FinishSidebar
 SidebarRows ENDP
 
-; The two consecutive leaves share the native route. The iterator is
-; advanced before draw, so its end identifies the Settings row.
+; The two leaves share a native route. The new iterator advances after
+; drawing, so compare the current row with the start of the two-row list.
 RowTag MACRO
     LOCAL done
     xor edx, edx
     cmp qword ptr [rbp+GroupIndex], AfterGames
     jne done
     mov rdx, [rbp+NextRow]
+IFDEF CP_101652
+    cmp rdx, [rbp+FirstRow]
+    setne dl
+ELSE
     cmp rdx, [rbp+EndRows]
     sete dl
+ENDIF
     inc dl
 done:
 ENDM
@@ -81,8 +102,13 @@ RowTitle PROC
     cmp qword ptr [rbp+GroupIndex], AfterGames
     jne NativeTitle
     mov rdx, [rbp+NextRow]
+IFDEF CP_101652
+    cmp rdx, [rbp+FirstRow]
+    jne SettingsTitle
+ELSE
     cmp rdx, [rbp+EndRows]
     je SettingsTitle
+ENDIF
     lea rdx, PluginsLabel
     mov r8d, 7
     jmp MakeString
@@ -97,23 +123,41 @@ RowIcon PROC
     mov si, word ptr [rcx+rax*2]
     cmp qword ptr [rbp+GroupIndex], AfterGames
     jne done
-    mov si, 177h                    ; Link
+IFDEF CP_101652
+    mov si, 17Eh
+    mov rax, [rbp+NextRow]
+    cmp rax, [rbp+FirstRow]
+    je done
+    mov si, 22Ah
+done:
+    mov byte ptr [rbp+19B4h], 1
+ELSE
+    mov si, 177h
     mov rax, [rbp+NextRow]
     cmp rax, [rbp+EndRows]
     jne done
-    mov si, 223h                    ; Settings.svg
+    mov si, 223h
 done:
     mov byte ptr [rbp+1972h], 1
+ENDIF
     jmp SetRowIcon
 RowIcon ENDP
 
 ; The 96-byte on-click capture ends in a one-byte page and seven bytes
 ; of padding. Store the subview discriminator alongside the page.
 ClosureTag PROC
+IFDEF CP_101652
+    mov bl, byte ptr [rbp+RowPage]
+ELSE
     mov al, byte ptr [rbp+RowPage]
+ENDIF
     push rdx
     RowTag
+IFDEF CP_101652
+    mov byte ptr [rbp+59h], dl
+ELSE
     mov byte ptr [rbp+49h], dl
+ENDIF
     pop rdx
     jmp SaveClosure
 ClosureTag ENDP
@@ -141,7 +185,11 @@ RowClick PROC
 RowClick ENDP
 
 PageChange PROC
+IFDEF CP_101652
+    mov r14, rdx
+ELSE
     mov r15, rdx
+ENDIF
     mov rbx, rcx
     cmp byte ptr [rcx+CurrentPage], ViewRoute
     je done
@@ -154,7 +202,11 @@ done:
     setne dl
     call OnPage
     mov rcx, rbx
+IFDEF CP_101652
+    mov rdx, r14
+ELSE
     mov rdx, r15
+ENDIF
     jmp NotifyPage
 PageChange ENDP
 
@@ -171,16 +223,29 @@ PageTitle PROC
 PageTitle ENDP
 
 PageBody PROC
+IFDEF CP_101652
+    movzx eax, byte ptr [r14+CurrentPage]
+ELSE
     movzx eax, byte ptr [r15+CurrentPage]
+ENDIF
     cmp eax, ViewRoute
     jne DispatchPage
     cmp ShowPlugins, 0
     je DispatchPage
+IFDEF CP_101652
+    mov rcx, rbx
+    mov rdx, r12
+ELSE
     mov rcx, [rbp+5F8h]
     mov rdx, r13
+ENDIF
     cmp ShowPlugins, 2
     je settings
+IFDEF CP_101652
+    mov r8, [rbp+290h]
+ELSE
     mov r8, [rbp+670h]              ; this settings window
+ENDIF
     call RenderPlugins
     jmp PageDone
 settings:

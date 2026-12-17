@@ -11,6 +11,7 @@ from emulation.settings_fixture import SettingsFixture
 def verify_sidebar(vm):
     frame, items, records, views = 0x607000, 0x607450, 0x608000, 0x609000
     vm.put(BP, frame)
+    rows = frame + (0x418 if vm.modern else 0x228)
     for title, pages, complete in [
         (b"CordPlus", [0, 0], True),
         (b"CordPlus", [6, 0], True),
@@ -28,10 +29,10 @@ def verify_sidebar(vm):
         vm.write(records + 2 * 0xB0 + 8, bytes([len(title)]) + title)
         end = records + size * 0xB0
         vm.write(items, struct.pack("<4Q", records, end if complete else records, size, end))
-        vm.write(frame + 0x228, struct.pack("<3Q", size, views, size))
+        vm.write(rows, struct.pack("<3Q", size, views, size))
         vm.invoke(vm.symbols["SidebarRows"], items, 0)
         assert vm.sidebar["drops"] == [items]
-        result = [vm.word(views + i * 32) for i in range(vm.word(frame + 0x238))]
+        result = [vm.word(views + i * 32) for i in range(vm.word(rows + 16))]
         if complete and title == b"CordPlus":
             assert vm.sidebar["children"] == list(range(2, size - 3))
             assert result == [0, 1, 99, size - 3, size - 2, size - 1]
@@ -113,7 +114,7 @@ def verify_grid(vm):
 
 def verify_options(vm):
     vm.put(BP, 0x60B000)
-    vm.write(vm.reg(BP) + 0x8D0, struct.pack("<Q", vm.owner))
+    vm.write(vm.reg(BP) + (0xCA0 if vm.modern else 0x8D0), struct.pack("<Q", vm.owner))
     vm.write(vm.symbols["ShowPlugins"], b"\x01")
     vm.observed.update(frameClick=True, redraws=[])
     gears = vm.gears.copy()
@@ -227,7 +228,7 @@ def verify_general(vm):
 
 def verify_uninstall(vm):
     vm.put(BP, 0x60B000)
-    vm.write(vm.reg(BP) + 0x8D0, struct.pack("<Q", vm.owner))
+    vm.write(vm.reg(BP) + (0xCA0 if vm.modern else 0x8D0), struct.pack("<Q", vm.owner))
     vm.write(vm.symbols["ShowPlugins"], b"\x02")
 
     def frame():
@@ -298,9 +299,33 @@ def verify_probe(vm):
     print("OK  native switch, metadata, callback, preferences, redraw")
 
 
-def verify_switch(image, release=False):
-    vm = SettingsFixture(image, release)
+def verify_glyphs(image, modern):
+    # Compare the host icon resources, including the original confirmation
+    # symbols. GPUI resolves these using its 80-byte descriptor table.
+    table, bias = (0x168C5FE8, 0x1A00) if modern else (0x15CFD0B8, 0xC00)
+
+    def pointer(offset):
+        return struct.unpack_from("<Q", image, offset)[0] - 0x140000000 - bias
+
+    for legacy, current, name in (
+        (537, 544, "Screen"), (406, 413, "MobilePhone"),
+        (314, 321, "GlobeEarth"), (311, 318, "GameController"),
+        (0x177, 0x17E, "Link"), (0x223, 0x22A, "Settings"),
+        (0x286, 0x28D, "TwitterNeutral"), (0x27F, 0x286, "Transcript"),
+        (0x20E, 0x215, "RemoveReaction"), (0x281, 0x288, "Trash"),
+    ):
+        index = current if modern else legacy
+        descriptor = pointer(table - bias + 80 * index + 16)
+        start = pointer(descriptor + 24)
+        length = struct.unpack_from("<Q", image, descriptor + 32)[0]
+        assert image[start:start + length] == f"icons/{name}.svg".encode(), (index, name)
+    print("OK  0.5.7 native icon identities for navigation, devices, trash and confirmation")
+
+
+def verify_switch(image, release=False, modern=False):
+    vm = SettingsFixture(image, release, modern)
     if release:
+        verify_glyphs(image, modern)
         verify_sidebar(vm)
     verify_startup(vm)
     if release:

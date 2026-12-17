@@ -126,7 +126,11 @@ __declspec(noinline) static bool startWorker() {
 // status. The native fallback for an unknown status is deliberately skipped.
 struct PanelAccount {
     Word hasId, id;
+#ifdef CP_101652
+    Byte rest[0x180 - 16], status;
+#else
     Byte rest[0x148 - 16], status;
+#endif
 };
 
 extern "C" void AccountReady(const PanelAccount* user) {
@@ -140,7 +144,11 @@ extern "C" void AccountReady(const PanelAccount* user) {
         BootPlugins();
         return;
     }
+#ifdef CP_101652
+    if (first && !Badges.worker) {
+#else
     if (first) {
+#endif
         startWorker();
         return;
     }

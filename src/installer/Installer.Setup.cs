@@ -14,12 +14,12 @@ internal sealed partial class Installer
         internal readonly string ExpectedHash;
         internal bool Closed, Changed, Restarting;
 
-        internal SetupAttempt(Operation selected)
+        internal SetupAttempt(Operation selected, PhoenixProfile profile)
         {
             Selected = selected;
             Install = selected != Operation.Uninstall;
             Reinstall = selected == Operation.Reinstall;
-            ExpectedHash = Install ? Settings.CordPlus : Settings.Original;
+            ExpectedHash = Install ? profile.CordPlus : profile.Original;
         }
 
         internal string InitialStatus()
@@ -33,11 +33,13 @@ internal sealed partial class Installer
     async Task ApplyChange(Operation selected)
     {
         applying = true;
-        var attempt = new SetupAttempt(selected);
+        var attempt = new SetupAttempt(selected, phoenix.Profile);
         Wait(attempt.InitialStatus());
         string message;
+        bool refresh = false;
         try
         {
+            await Task.Run(() => phoenix.Inspect());
             if (attempt.Install)
                 await Task.Run(
                     () => ReleasePackage.InstallChecker(phoenix, typeof(Installer).Assembly.Location));
@@ -59,12 +61,18 @@ internal sealed partial class Installer
             FinishSuccess(selected);
             return;
         }
+        catch (PhoenixChangedException ex)
+        {
+            refresh = !attempt.Closed && !attempt.Changed;
+            message = ex.Message;
+        }
         catch (Exception ex)
         {
             message = ex.Message;
         }
 
-        await HandleFailure(attempt, message);
+        if (refresh) await InspectClient();
+        else await HandleFailure(attempt, message);
     }
 
     void ChangeFiles(SetupAttempt attempt)

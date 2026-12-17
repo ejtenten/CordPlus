@@ -35,8 +35,10 @@ function New-ReleaseInfo([string]$Root) {
         "#define CP_VERSION ""$label"""
         "#define CP_DISPLAY ""$display"""
     )
+    $currentHistory = @()
     $history = @(foreach ($line in Get-Content -LiteralPath 'src\releases.txt') {
         if ($line -cnotmatch '^([a-f0-9]{64}) .+$') { throw 'Invalid installed image hash in src\releases.txt.' }
+        if ($line.EndsWith(' 2.0.101652')) { $currentHistory += $Matches[1]; continue }
         $Matches[1]
     })
     Set-Content -Encoding Ascii build\Version.g.cs @(
@@ -48,12 +50,17 @@ function New-ReleaseInfo([string]$Root) {
         '    {'
         foreach ($hash in $history) { '        "' + $hash + '",' }
         '    };'
+        '    internal static readonly string[] CurrentHashes ='
+        '    {'
+        foreach ($hash in $currentHistory) { '        "' + $hash + '",' }
+        '    };'
         '}'
     )
     return @{
         Root = $Root
         Label = $label
         History = $history
+        CurrentHistory = $currentHistory
         Staged = Join-Path $Root "build\$fileName"
         Installer = Join-Path $Root $fileName
     }
@@ -65,9 +72,12 @@ function Get-CompilationOptions([string]$Compiler) {
     $core = @(
         '/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+'
         'src\phoenix\Phoenix.cs', 'src\phoenix\Phoenix.SupportFiles.cs', 'src\phoenix\Phoenix.Processes.cs'
+        'src\phoenix\PhoenixLayout.cs', 'src\phoenix\Phoenix.Compatibility.cs'
+        '/resource:src\phoenix\phoenix.map,CordPlus.PhoenixMap'
+        '/resource:src\phoenix\phoenix_101652.map,CordPlus.PhoenixMap101652'
         'build\Version.g.cs'
     )
-    $image = @('build\Settings.g.cs')
+    $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs')
     $resources = @('/win32manifest:src\app.manifest', '/win32icon:build\CordPlus.ico')
     $updates = @(
         '/resource:build\Uninstall.exe,CordPlus.Remove'
@@ -76,6 +86,7 @@ function Get-CompilationOptions([string]$Compiler) {
         'src\updates\Updates.cs', 'src\updates\ReleasePackage.cs'
     )
     $view = @(
+        '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll'
         "/reference:$fx\WPF\PresentationFramework.dll", "/reference:$fx\WPF\PresentationCore.dll"
         "/reference:$fx\WPF\WindowsBase.dll", "/reference:$fx\System.Xaml.dll"
         '/resource:src\installer\Installer.xaml,CordPlus.View'
@@ -94,7 +105,7 @@ function Get-CompilationOptions([string]$Compiler) {
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'
         Installer = $resources + $core + $image + $updates + $view
         # UpdateTests supplies its own tiny Settings implementation.
-        UpdateTests = $core + $updates
+        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs'
         FileTests = $core + $image + $updates
     }
 }

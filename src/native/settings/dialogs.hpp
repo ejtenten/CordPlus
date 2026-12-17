@@ -61,7 +61,11 @@ __declspec(noinline) static void pluginDialog(Any* out, Context* ctx) {
     // body and a single footer action. The Mana modal supplies theme colors.
     length(dialog.body, 0x90, 444, 1);
     dialog.body[0x3c4] = dialog.body[0x3c9] = dialog.body[0x3d0] = 1;
+#ifdef CP_101652
+    dialog.body[0x3d5] = 0;
+#else
     dialog.body[0x3d4] = 0;
+#endif
     Div body, row, footer;
     optionBody(&body, ctx, panel);
     ModalBody(&withBody, &dialog, &body);

@@ -1,6 +1,20 @@
-# CordPlus 0.5.6
+# CordPlus 0.5.12
 
-CordPlus dodaje do ustawień Discord Phoenix dwie karty. **Plugins** zawiera wyszukiwarkę, ulubione i siedem wbudowanych wtyczek. **Settings** pozwala zarządzać odznakami, sprawdzić aktualizację i odinstalować CordPlus. Projekt obsługuje Phoenix 2.0.101321 na Windows x64.
+Wersja robocza dla Discord Phoenix **2.0.101321** i **2.0.101652** na Windows x64. W obu profilach karty **CordPlus → Plugins** i **Settings** znajdują się w ustawieniach Discorda po Games & Apps. Siedem wtyczek jest początkowo wyłączonych. Obie opcje odznak są domyślnie włączone. Zapisane wybory mają pierwszeństwo.
+
+Wzorem interfejsu i zachowania wtyczek jest 0.5.7. W poprawionej kompilacji 0.5.12 na Phoenix 2.0.101652 sprawdzono w działającym Discordzie obie karty CordPlus, okno opcji PlatformIndicators i przejścia do stron „Język i czas” oraz „Phoenix”.
+
+## Aktualizacje Discorda
+
+Instalator odczytuje wersję wybraną przez launcher z pola `next` w pliku `Discord\install-state\phoenix.toml`. Gdy brakuje poprawnego wpisu, wybiera najwyższy numer folderu `phoenix-*` z plikiem `Discord.exe`. Dla nierozpoznanego wydania dostępne jest tylko **Close**. Po zakończeniu aktualizacji otwórz instalator ponownie.
+
+Automatyczne przenoszenie jest włączone przy integracji natywnej. CordPlus sprawdza klienta co 15 sekund, przy wyjściu i przez osiem kolejnych prób w odstępach sekundowych. Jeśli rozpozna nowy plik i nowy klient jeszcze nie działa, tworzy osobną kopię oryginału i zachowuje ustawienia oraz tło. Nie dodaje usługi ani wpisu autostartu. Po aktualizacji wykonanej przy wyłączonym CordPlusie lub po uruchomieniu nowego klienta przed zakończeniem przenoszenia ponownie otwórz instalator.
+
+Znane obrazy identyfikuje SHA-256. Dla nowego obrazu [PhoenixLayout.cs](src/phoenix/PhoenixLayout.cs) szuka przeniesionych fragmentów na podstawie [mapy 101321](src/phoenix/phoenix.map) lub [mapy 101652](src/phoenix/phoenix_101652.map). Instalacja wymaga jednoznacznego dopasowania wszystkich punktów, spójnych celów wywołań, zgodnych sekcji i danych oraz podpisu wydawcy oryginału. Zmiana rejestrów lub układu obiektów może wymagać nowego profilu. Raport porównawczy wymaga tylko nowego pliku i .NET Framework 4.8.
+
+```powershell
+.\tools\Compare-Phoenix.ps1 -Phoenix "$env:LOCALAPPDATA\Discord\phoenix-2.0.101652\Discord.exe"
+```
 
 Wtyczki są domyślnie wyłączone. Obie opcje odznak są domyślnie włączone. Przy widocznym statusie i włączonym udostępnianiu klient wysyła do cord.plus tymczasowy skrót identyfikatora konta. Ustawienia są wspólne dla profilu Windows i trafiają do `%LOCALAPPDATA%\CordPlus\settings.ini`.
 
@@ -61,7 +75,7 @@ $env:PYTHONPATH = (Resolve-Path .work\lib).Path
 .\build.ps1 -Test
 ```
 
-Parametr `-Phoenix` pozwala wskazać oryginalny obraz lub kopię `.cordplus-original`. Bez `-Test` skrypt pomija testy. Poprawnie zbudowany instalator trafia obok `build.ps1`. Samo budowanie nie instaluje rozszerzenia.
+Budowanie wymaga obu wzorców. Opcja -Phoenix101652 wskazuje nowszą wersję, domyślnie .work\phoenix-2.0.101652.original albo plik lokalnej instalacji. Dla 101321 parametr -Phoenix pozwala wskazać oryginalny obraz lub kopię `.cordplus-original`. Domyślnie kompilacja korzysta z lokalnej kopii `.work\phoenix-2.0.101321.original`, a przy jej braku szuka klienta referencyjnego w profilu Windows. Skrypt `.\tools\Get-PhoenixReference.ps1` w PowerShell 7.3+ pozwala odtworzyć tę kopię z archiwum Discorda i sprawdza sumy obu plików. Tryb `-Test` odtwarza i porównuje mapę, a następnie wykonuje testy. Poprawnie zbudowany instalator trafia obok `build.ps1`. Samo budowanie nie instaluje rozszerzenia.
 
 - `tests/FileTests.cs` sprawdza instalację, ponowną instalację i odtworzenie oryginału na kopii roboczej.
 - `tests/InstallerTests.cs` sprawdza okno WPF, ikony, animacje i powiadomienia. Zrzuty trafiają do `build/installer-*.png`.
@@ -70,6 +84,7 @@ Parametr `-Phoenix` pozwala wskazać oryginalny obraz lub kopię `.cordplus-orig
 - `tests/manager.cpp` i `tests/catalog_test.py` sprawdzają cykl życia oraz zawartość katalogu. `tests/fixture/` zawiera osobną wtyczkę testową.
 - `tests/verify_ui.py`, `tests/native_test.py` i `tests/features.py` uruchamiają scenariusze natywne. W `tests/emulation/` znajdują się środowiska Unicorn i scenariusze konkretnych funkcji.
 - `tests/UpgradePair.cs` jest dodatkowym testem przejścia między dwoma lokalnymi wydaniami.
+- `tests/current_test.py` sprawdza w profilu 101652 obsługę kliknięcia, wybór widoku i zawartość obu kart. Porównuje też obsługę stron „Język i czas” i „Phoenix” z oryginalnym klientem.
 
 Testy emulują część wywołań Windows i GPUI. Wygląd kart w działającym Discordzie i odznaki pomiędzy dwoma kontami wymagają oddzielnej weryfikacji.
 

@@ -11,6 +11,10 @@ internal static class Settings
     internal static readonly byte[] Updated = Encoding.ASCII.GetBytes("fixture updated");
     internal static readonly string Original = Phoenix.Hash(new MemoryStream(Stock));
     internal static readonly string CordPlus = Phoenix.Hash(new MemoryStream(Updated));
+    internal static void WriteMapped(FileStream output, PhoenixLayout layout)
+    {
+        throw new Exception("Test fixtures have no native layout");
+    }
     internal static void WriteUI(FileStream output)
     {
         output.SetLength(0);
@@ -99,8 +103,117 @@ internal static class UpdateTests
             Check(requests == 1 && notice != null && notice.version == "0.3.10", "One metadata request");
         }
         Check(Updates.Check(current, () => Feed("0.3.10"), () => false) == null, "Discord already closed");
+        Check(Updates.Newer(Feed("0.3.10", phoenix: "2.0.200000"), current, "2.0.200000") != null &&
+              Updates.Newer(Feed("0.3.10"), current, "2.0.200000") == null,
+            "Select updates for the detected Phoenix build");
         Check(!Directory.Exists(app.Data), "Version check wrote files");
         Console.WriteLine("OK  metadata only, compatible newer releases, legacy and versioned filenames");
+    }
+
+    static string AddBuild(string root, string version, byte[] bytes)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, "phoenix-" + version)).FullName;
+        string file = Path.Combine(folder, "Discord.exe");
+        File.WriteAllBytes(file, bytes);
+        return file;
+    }
+
+    static void LauncherSelection(string root)
+    {
+        var empty = new Phoenix(root);
+        Check(empty.ClientVersion == null && empty.Client == null, "No hard-coded Phoenix on a clean PC");
+        string first = AddBuild(root, "2.0.101321", Settings.Stock);
+        string active = AddBuild(root, "2.0.101652", Settings.Stock);
+        string staged = AddBuild(root, "3.0.1", new byte[] { 1, 2, 3 });
+        File.WriteAllText(empty.Launcher, "launcher");
+        File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = 'phoenix' # stable\r\n");
+        string state = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "install-state")).FullName,
+            "phoenix.toml");
+        File.WriteAllText(state, "next = \"2.0.101652\"\r\n");
+        var app = empty.Refresh();
+        Check(app.Client == active, "The launcher target takes precedence over leftover folders");
+        app.Change(true, () => {});
+        Directory.CreateDirectory(app.Data);
+        Check(!app.KeepOnNewBuild(), "No operation on the current unmodified installation");
+        File.WriteAllBytes(active, Settings.Stock);
+        Check(app.KeepOnNewBuild() && app.Refresh().Installed() && Phoenix.Hash(app.Original) == Settings.Original,
+            "Repair in the same folder retains the verified original");
+        File.WriteAllText(state, "next = \"2.0.101321\"");
+        Reject(() => app.Change(false, () => { throw new Exception("Stale selection"); }));
+        Check(app.KeepOnNewBuild() && app.Refresh().Client == first && app.Refresh().Installed(),
+            "Follow an explicit rollback to a compatible client");
+        File.WriteAllText(state, "next = \"../2.0.101321\"");
+        Check(app.Refresh().Client == staged, "Malformed state cannot supply a path");
+        File.WriteAllText(state, "next = \"3.0.2\"");
+        Check(app.Refresh().Client == null, "Incomplete launcher target never selects stale folders");
+        try
+        {
+            app.Refresh().Inspect();
+            throw new Exception("Incomplete target accepted");
+        }
+        catch (PhoenixChangedException ex)
+        {
+            Check(ex.Message == "Discord changed to Phoenix 3.0.2. Reopen the installer.",
+                "Transient target is retryable with the 0.5.7 fallback");
+        }
+        File.WriteAllText(state, "next = \"2.0.101652\"");
+        app.Change(false, () => {});
+        Check(!app.KeepOnNewBuild() && Phoenix.Hash(active) == Settings.Original,
+            "Manual uninstall stays uninstalled");
+        Console.WriteLine("OK  launcher target, 2.0.101652 folder, repair, rollback and uninstall");
+    }
+
+    static void PhoenixUpdates(string root)
+    {
+        byte[] stock = Encoding.ASCII.GetBytes("second stock"), mod = Encoding.ASCII.GetBytes("second mod");
+        var profiles = new[] {
+            new PhoenixProfile(Settings.Original, Settings.CordPlus, Settings.WriteUI),
+            new PhoenixProfile(Phoenix.Hash(new MemoryStream(stock)), Phoenix.Hash(new MemoryStream(mod)),
+                output => { output.SetLength(0); output.Write(mod, 0, mod.Length); })
+        };
+        string first = AddBuild(root, "2.0.9", Settings.Stock);
+        AddBuild(root, "invalid", stock);
+        Directory.CreateDirectory(Path.Combine(root, "phoenix-2.0.99"));
+        var app = new Phoenix(root, profiles);
+        Check(app.Client == first, "Find an older Phoenix without the default folder");
+        File.WriteAllText(app.Launcher, "launcher");
+        File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = \"phoenix\"");
+        app.Change(true, () => {});
+        Directory.CreateDirectory(app.Data);
+        File.WriteAllText(app.BackgroundFile, "background");
+        string prefs = Path.Combine(app.Data, "settings.ini");
+        File.WriteAllText(prefs, "preferences");
+        string second = AddBuild(root, "2.0.10", stock);
+        Reject(() => app.Change(false, () => { throw new Exception("Stale target closed the client"); }));
+        using (var guard = new System.Threading.Mutex(false, Phoenix.InstallerMutex))
+            Check(!app.KeepOnNewBuild(), "Leave a manual installation alone");
+        File.WriteAllBytes(second + ".cordplus-original", Settings.Stock);
+        Check(!app.KeepOnNewBuild() && Phoenix.Hash(second) == profiles[1].Original,
+            "Never overwrite another installation's backup");
+        File.Delete(second + ".cordplus-original");
+        Check(app.KeepOnNewBuild(), "Prepare a recognized Phoenix update without a preference file");
+        var next = new Phoenix(root, profiles);
+        Check(next.Client == second && next.Installed() && next.Profile == profiles[1] &&
+              Phoenix.Hash(next.Original) == profiles[1].Original && Phoenix.Hash(first) == Settings.CordPlus &&
+              !app.KeepOnNewBuild(), "Select the numeric latest build, use its own backup, never apply twice");
+        Check(File.ReadAllText(prefs) == "preferences" && File.ReadAllText(app.BackgroundFile) == "background",
+            "Retain plugin and wallpaper settings");
+        File.WriteAllBytes(next.Original, Settings.Stock);
+        Reject(() => next.Change(false, () => {}));
+        File.WriteAllBytes(next.Original, stock);
+        next.Change(false, () => {});
+        Check(Phoenix.Hash(second) == profiles[1].Original, "Restore the correct original");
+        next.Change(true, () => {});
+        string future = AddBuild(root, "3.1.123456", new byte[] { 1, 2, 3 });
+        Reject(() => next.KeepOnNewBuild());
+        Check(!next.KeepOnNewBuild(), "Avoid repeatedly reading an unknown build");
+        var unknown = new Phoenix(root, profiles);
+        Reject(() => unknown.Change(true, () => { throw new Exception("Unknown build closed Discord"); }));
+        Check(unknown.Client == future && !File.Exists(unknown.Original) && File.ReadAllBytes(future).Length == 3 &&
+              Phoenix.Hash(second) == profiles[1].CordPlus, "No fallback to old folders or writes on unknown builds");
+        app.CleanRemoval();
+        Check(!Directory.Exists(app.Data), "Remove CordPlus data");
+        Console.WriteLine("OK  Phoenix discovery, two profiles, automatic upgrade, rollback and unknown builds");
     }
 
     static void ManualSetup(Phoenix app, string path)
@@ -118,11 +231,11 @@ internal static class UpdateTests
             Check(child.WaitForExit(10000) && child.ExitCode == 2,
                 "Legacy automatic update command must be rejected");
 
-        Directory.CreateDirectory(Path.GetDirectoryName(app.Client));
+        AddBuild(app.Root, "2.0.101652", Encoding.ASCII.GetBytes("fixture previous"));
+        app = app.Refresh();
         File.WriteAllText(app.Launcher, "test");
         File.WriteAllText(Path.Combine(app.Root, "launcher_settings.toml"), "distribution = \"phoenix\"");
         File.WriteAllBytes(app.Original, Settings.Stock);
-        File.WriteAllText(app.Client, "fixture previous");
         Phoenix.Releases[0] = Phoenix.Hash(app.Client);
         Directory.CreateDirectory(app.Data);
         string ini = Path.Combine(app.Data, "settings.ini");
@@ -161,6 +274,8 @@ internal static class UpdateTests
         try
         {
             Notifications(app);
+            LauncherSelection(Path.Combine(dir.FullName, "launcher", "Discord"));
+            PhoenixUpdates(Path.Combine(dir.FullName, "versions", "Discord"));
             ManualSetup(app, args[0]);
         }
         finally
