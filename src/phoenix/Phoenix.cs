@@ -42,6 +42,11 @@ internal sealed class PhoenixChangedException : IOException
         : base("Discord changed to Phoenix " + version + ". Reopen the installer.") {}
 }
 
+internal sealed class InvalidBackupException : IOException
+{
+    internal InvalidBackupException(string message) : base(message) {}
+}
+
 internal sealed partial class Phoenix
 {
     internal static readonly Version VersionNumber = typeof(Phoenix).Assembly.GetName().Version;
@@ -67,8 +72,25 @@ internal sealed partial class Phoenix
     PhoenixProfile verified;
     bool installed;
     internal PhoenixProfile Profile { get { return verified ?? profiles[0]; } }
+    // The launcher can move an identical client to a new version folder.
+    // Only an inspected, installed image can supply an alternate feed version.
+    internal string VerifiedReference
+    {
+        get
+        {
+            if (!installed) return null;
+            if (verified.Original == Settings.Original) return Settings.Version;
+            if (verified.Original == Settings101652.Original) return Settings101652.Version;
+            return null;
+        }
+    }
 
+#if CORDPLUS_TESTS
+    // Test profiles must neither block nor depend on an open installer.
+    internal static readonly string InstallerMutex = @"Local\CordPlus-Test-" + Guid.NewGuid().ToString("N");
+#else
     internal const string InstallerMutex = @"Local\CordPlus-Settings-Installer";
+#endif
 
     internal static Phoenix CurrentUser()
     {
@@ -209,11 +231,11 @@ internal sealed partial class Phoenix
         {
             Regular(Original);
             if (Hash(Original) != profile.Original)
-                throw new IOException(
+                throw new InvalidBackupException(
                     "The original backup failed verification. Repair Discord and try again.");
         }
         else if (current != profile.Original)
-            throw new IOException("The original backup is missing. Run the Discord installer to restore it.");
+            throw new InvalidBackupException("The original backup is missing. Run the Discord installer to restore it.");
         verified = profile;
         installed = current == profile.CordPlus;
         if (installed)
@@ -239,7 +261,7 @@ internal sealed partial class Phoenix
         ApplyVerified(before, install, close, reinstall);
     }
 
-    void ApplyVerified(string before, bool install, Action close, bool reinstall)
+    void ApplyVerified(string before, bool install, Action close, bool reinstall, Action beforeReplace = null)
     {
         var profile = Profile;
         if (reinstall && (!install || before != profile.CordPlus))
@@ -268,6 +290,10 @@ internal sealed partial class Phoenix
             close();
             if (Inspect() != before)
                 throw new IOException("Discord changed during setup. Please try again.");
+            // Hashing a large backup can take seconds. The launcher may have
+            // changed its target or started that client in the meantime.
+            CheckVersion();
+            if (beforeReplace != null) beforeReplace();
             if (install)
             {
                 // ReplaceFile keeps a byte-exact backup in the same directory.

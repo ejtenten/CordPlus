@@ -28,6 +28,7 @@ extern "C" Word BackgroundScene(BackgroundRenderer* renderer, const BackgroundSc
         // Keep a recent workspace if settings later cover the whole scene.
         // Track divider moves immediately while editing, even if disabled.
         bool editing = preview.target == renderer->window;
+        if (editing) checkEditorFrame(*scene, preview, view->editor);
         if (editing || (view->background && Wallpaper.frame && Wallpaper.frame->window == renderer->window &&
                         Badges.tick && Badges.tick() >= Wallpaper.nextMeasurement)) {
             renderer->size.measure(*scene, renderer->window, preview);

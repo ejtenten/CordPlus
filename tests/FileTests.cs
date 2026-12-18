@@ -35,7 +35,7 @@ internal static class FileTests
     static void CheckLayout(string stock, string copy)
     {
         var reference = PhoenixLayout.Read(stock);
-        Check(reference.Compatible && reference.Matched == 57 && reference.ResolvedHosts == 132,
+        Check(reference.Compatible && reference.Matched == 62 && reference.ResolvedHosts == 133,
             "All UI sites, dependencies and branch targets match the reference");
         using (var file = File.OpenRead(stock))
             Check(Phoenix.ExpectedImage(file, reference) == Settings.CordPlus,
@@ -71,7 +71,7 @@ internal static class FileTests
             file.WriteByte((byte)(block[33] ^ 1));
         }
         var wrongTarget = PhoenixLayout.Read(copy);
-        Check(!wrongTarget.Compatible && wrongTarget.Matched == 57,
+        Check(!wrongTarget.Compatible && wrongTarget.Matched == 62,
             "An incorrect call destination fails even with every window matched");
         using (var file = File.OpenWrite(copy))
         {

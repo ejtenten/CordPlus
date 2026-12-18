@@ -49,7 +49,7 @@ def verify_composer(vm):
     vm.write(channel_table - 16, struct.pack("<Q", channel))
     vm.write(friend_table - 128, struct.pack("<Q", user))
     for on in (0, 1, 0):
-        vm.toggle(4, on)
+        vm.toggle("no_reply_mention", on)
         for mask in range(4):
             vm.option("friends", mask & 1)
             vm.option("strangers", mask >> 1)
@@ -63,7 +63,7 @@ def verify_composer(vm):
                     hide = on and mask & (1 if kind == 1 else 2)
                     assert vm.reg(R13) & 255 == (mention and not hide) and vm.reg(A) & 255 == 73
                     assert vm.word(lock) == 0
-        vm.toggle(3, on)
+        vm.toggle("silent_typing", on)
         for mask in range(8):
             for bit, key in enumerate(("direct", "groups", "servers")):
                 vm.option(key, (mask >> bit) & 1)
@@ -104,7 +104,7 @@ def verify_background(vm):
     vm.write(gpu, struct.pack("<Q", frame))
     for on, width in ((0, 0), (1, 0), (1, 1280), (0, 1280)):
         vm.write(frame, struct.pack("<QIIQ", 2, width, 720, 42))
-        vm.toggle(2, on)
+        vm.toggle("image_background", on)
         assert vm.word(view + 72) == on << 32
         vm.write(metrics, struct.pack("<Q", 0 if on else 42))
         # A missing GPU context and a secondary window both use native drawing.
@@ -142,6 +142,10 @@ def verify_features(image):
     verify_badges(vm)
     verify_composer(vm)
     verify_message_logger(vm)
+    for on in (1, 0):
+        vm.toggle("edit_history", on)
+        assert vm.read(vm.base + vm.symbols["HistoryOn"], 1) == bytes([on])
+        assert not vm.read(vm.base + vm.symbols["Logging"], 1)[0]
     verify_timestamps(vm)
     verify_zoom(vm)
     verify_background(vm)

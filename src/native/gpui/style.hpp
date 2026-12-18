@@ -3,6 +3,9 @@
 // StyleRefinement in Phoenix 2.0.101321. Length values occupy eight bytes.
 // Insets and padding run clockwise, starting with the top edge.
 namespace Style {
+    constexpr unsigned TextColor = 0x88;
+    constexpr unsigned FontStyle = 0xcc;
+    constexpr unsigned char Italic = 1;
     constexpr unsigned FlexGrow = 0xf0;
     constexpr unsigned FlexShrink = 0xf8;
     constexpr unsigned CornerRadii = 0x130;

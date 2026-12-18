@@ -212,7 +212,7 @@ def verify_message_logger(vm):
 
     assert highlight(first) == (0, 0x12345678, 0x23456789)
     assert publish(first)[0] == (0x1E, 4, ids, 1, vm.channel)
-    vm.toggle(0, 1)
+    vm.toggle("message_logger", 1)
     remove(first)
     assert vm.word(vm.cache + 0x190) == 2 and vm.word(vm.cache + 0x290) == 1
     assert [event[:3] for event in publish(first)] == [(0x1B, vm.channel, first)]
@@ -286,7 +286,7 @@ def verify_message_logger(vm):
     assert vm.events[0] == "acquire" and vm.events[-1] == "release"
     assert vm.word(vm.cache + 0x190) == 1
     assert highlight(second)[0] == 1
-    vm.toggle(0, 0)
+    vm.toggle("message_logger", 0)
     # Give the new row a second owner so erasure doesn't need a real allocator.
     vm.write(0x116000, struct.pack("<Q", 2))
     vm.write(0x116000 + 0x1F8, struct.pack("<Q", missing))

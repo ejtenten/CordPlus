@@ -31,6 +31,7 @@ from unicorn.x86_const import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build_settings import UI, STATE, SETTINGS, END_OF_SECTIONS, link_settings, CF_TABLE, CF_SIZE
 from features import verify_features
+from emulation.edit_history import verify_history
 
 
 def verify(image):
@@ -231,6 +232,7 @@ def verify(image):
     assert read(base + STATE, 1) == b"\0"
     print("OK  real x64 row capture, click, selection, heading, body dispatch, reopen")
     verify_features(image)
+    verify_history(image, False)
 
 
 if __name__ == "__main__":

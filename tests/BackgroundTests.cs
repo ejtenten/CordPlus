@@ -131,13 +131,34 @@ internal static class BackgroundTests
                     ShowActivated = false, Opacity = 0
                 };
                 new WindowInteropHelper(editor).Owner = new WindowInteropHelper(owner).Handle;
+                BackgroundSession.FitEditor(editor, new WindowInteropHelper(owner).Handle);
                 editor.Show();
+                if (state == WindowState.Normal)
+                {
+                    Check(Math.Abs(editor.Width - owner.ActualWidth) < 2 &&
+                          Math.Abs(editor.Height - owner.ActualHeight) < 2, "Editor fits the client");
+                    owner.Left += 30;
+                    owner.Width += 100;
+                    BackgroundSession.FitEditor(editor, new WindowInteropHelper(owner).Handle);
+                    Check(Math.Abs(editor.Left - owner.Left) < 2 && Math.Abs(editor.Width - owner.Width) < 2,
+                          "Editor tracks moving and resizing the client");
+                }
                 Click(editor, "Apply");
                 Check(saved && !editor.IsVisible && owner.IsVisible && owner.WindowState == state,
                     "Apply preserves the owner window state");
             }
         }
         finally { owner.Close(); }
+        using (var file = MemoryMappedFile.CreateNew(null, BadgeView.Capacity))
+        using (var view = file.CreateViewAccessor())
+        {
+            Check(BackgroundSession.EditorRequested(view, 1, 0, false), "New editor request");
+            Check(!BackgroundSession.EditorRequested(view, 1, 1, false), "Do not reopen after Cancel");
+            view.Write(BadgeView.EditorClosed, 1);
+            Check(!BackgroundSession.EditorRequested(view, 1, 1, true), "Settings closed while editing");
+            Check(!BackgroundSession.EditorRequested(view, 1, 0, false), "Settings closed before helper startup");
+            Check(BackgroundSession.EditorRequested(view, 2, 1, false), "Fresh request after settings reopen");
+        }
     }
 
     static byte[] Sample(BitmapEncoder encoder)
@@ -346,7 +367,7 @@ internal static class BackgroundTests
             Check((string)((Button)editor.Scene.FindName("Clear")).Content == "Clear" &&
                   (string)((Button)editor.Scene.FindName("Cancel")).Content == "Cancel" &&
                   (string)((Button)editor.Scene.FindName("Apply")).Content == "Apply" &&
-                  ((TextBlock)editor.Scene.FindName("Message")).Text.Length == 0, "English editor and empty header");
+                  ((TextBlock)editor.Scene.FindName("Message")).Text.Length == 0, "English editor without warning");
             Check(opacity.Minimum == 5 && opacity.TickFrequency == 5 && opacity.IsSnapToTickEnabled &&
                   opacity.SmallChange == 5 && opacity.LargeChange == 5 && opacity.Maximum == 100 && opacity.Value == 50 &&
                   current.EffectiveOpacity() == .15, "Slider range and default opacity");

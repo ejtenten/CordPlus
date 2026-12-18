@@ -36,10 +36,15 @@ function New-ReleaseInfo([string]$Root) {
         "#define CP_DISPLAY ""$display"""
     )
     $currentHistory = @()
+    $seen = @{}
     $history = @(foreach ($line in Get-Content -LiteralPath 'src\releases.txt') {
         if ($line -cnotmatch '^([a-f0-9]{64}) .+$') { throw 'Invalid installed image hash in src\releases.txt.' }
-        if ($line.EndsWith(' 2.0.101652')) { $currentHistory += $Matches[1]; continue }
-        $Matches[1]
+        $hash = $Matches[1]
+        if ($seen.ContainsKey($hash)) { throw "Duplicate installed image hash in src\releases.txt: $hash" }
+        $seen[$hash] = $true
+        if ($line.EndsWith(' 2.0.101652')) { $currentHistory += $hash; continue }
+        if ($line -match ' \d+\.\d+\.\d{5,}$') { throw "Unknown Phoenix profile in src\releases.txt: $line" }
+        $hash
     })
     Set-Content -Encoding Ascii build\Version.g.cs @(
         "[assembly: System.Reflection.AssemblyVersion(""$version"")]"
@@ -105,7 +110,7 @@ function Get-CompilationOptions([string]$Compiler) {
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'
         Installer = $resources + $core + $image + $updates + $view
         # UpdateTests supplies its own tiny Settings implementation.
-        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs'
-        FileTests = $core + $image + $updates
+        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs' + '/define:CORDPLUS_TESTS'
+        FileTests = $core + $image + $updates + '/define:CORDPLUS_TESTS'
     }
 }

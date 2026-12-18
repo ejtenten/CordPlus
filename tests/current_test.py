@@ -19,6 +19,7 @@ from unicorn.x86_const import (
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build_settings import BUILD, current as profile, link_settings, prepare_image
 from native_test import verify_switch
+from emulation.edit_history import verify_history
 
 base = 0x140000000
 code, syms = link_settings(BUILD / "101652", profile=profile)
@@ -639,6 +640,7 @@ def verify(image):
     site(0x6FDD0F9, "TextReady")
     assert read(frame - 0x30, 16) != bytes(16)
     verify_logger(msg)
+    verify_history(image, True)
     print("OK  101652 cached deletion, refresh, styling and retained-row actions")
 
 

@@ -33,8 +33,10 @@
     </Grid.Resources>
     <Border BorderBrush="#46464F" BorderThickness="1" Background="#242429" CornerRadius="18"/>
     <StackPanel Margin="1">
-        <Grid x:Name="Header" Height="42" Background="Transparent">
-            <TextBlock x:Name="Estimate" Margin="25,0,60,0" VerticalAlignment="Center"
+        <Grid Height="56" Background="Transparent">
+            <TextBlock Text="ImageBackground" Margin="25,0,0,0" VerticalAlignment="Center"
+                       FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Estimate" Margin="208,0,68,0" VerticalAlignment="Center" HorizontalAlignment="Right"
                        Foreground="#ADADB8" FontSize="13" Text="Approximate panel sizes">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
@@ -47,7 +49,7 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
-            <TextBlock x:Name="Message" Margin="25,0,60,0" VerticalAlignment="Center"
+            <TextBlock x:Name="Message" Margin="208,0,68,0" VerticalAlignment="Center"
                        Foreground="LightSalmon" FontSize="13" TextWrapping="Wrap"/>
             <Button x:Name="CloseEditor" Width="34" Height="34" Margin="0,0,17,0"
                     HorizontalAlignment="Right" ToolTip="Close" AutomationProperties.Name="Close">

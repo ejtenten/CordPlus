@@ -42,6 +42,8 @@ def verify_build(path):
         assert 0xC5476C9 - 0xC00 not in edits
         assert 0xC749546 - 0xC00 not in edits
         assert 0x6D6EA2D - 0xC00 not in edits
+        for site in (0xC6EFE00, 0xC74D1E9, 0x6BAACA8):
+            assert site - 0xC00 not in edits
         for site in (0x27A79F, 0xEE1D7CD, 0xEE1E925, 0xEDF4D1E, 0xEDCDEAB):
             assert site - 0xC00 not in edits
         for site in (0x6D6CEBC, 0x6D6CF69, 0x6D6CFD1, 0x5F00E0A, 0x5F13B4C):

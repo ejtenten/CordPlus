@@ -321,6 +321,8 @@ class SettingsFixture:
             )
             self.observed["icons"].append(self.observed["icon"])
             self.observed["iconColor"] = self.observed["rgba"]
+            if self.observed["icon"] == b"icons/Chat.svg":
+                self.observed.setdefault("chatColors", []).append(self.observed["iconColor"])
             if "nextStar" in self.observed:
                 assert struct.unpack("<ff", self.read(self.reg(D) + 0xA8, 8)) == (22, 22)
         if name == "Color":

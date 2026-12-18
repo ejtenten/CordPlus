@@ -4,7 +4,7 @@ VERSION = "2.0.101321"
 ORIGINAL = "fac6bd3e5632a0a7f4cd810a9b1db23590eda81123a78bdd0446c4794746d1bc"
 UI = 0x1DF38000
 STATE = UI + 0x14000
-STATE_SIZE = 0x121000
+STATE_SIZE = 0x121000 + 0x810000
 END_OF_SECTIONS = 0x1DF27C00
 TEXT_END = 0x115F6400
 DATA_END = 0x1C7E1E00
@@ -22,6 +22,9 @@ SETTINGS = {
     "Devices": STATE + 4096,
     "Logging": STATE + 7,
     "Deleted": STATE + 0x101000,
+    "History": STATE + 0x121000,
+    "HistoryOn": STATE + 10,
+    "CloneEdit": 0x9CAFEF0,
     "Badges": STATE + 3120,
     "AccountContinue": 0x10484754,
     "BannerAny": 0x7BB5DC0,
@@ -236,6 +239,14 @@ def selected_widgets(addresses):
         widgets += (
             (0x5F00E0A, "f30f1087e804000041807d00007434", "ViewerWheel"),
             (0x5F13B4C, "e916a99006", "ImageZoomLimit"),
+        )
+    if "HistoryAbsent" not in addresses:
+        widgets += (
+            (0xC6EFE00, "e8eb005cfd", "CachedEdit"),
+            (0xC74D1E9, "e8022d56fd", "InlineEdit"),
+            (0xC6EF893, "e8b864ae04", "ReplaceEdit"),
+            (0xC6F10C1, "e88a4cae04", "SharedEdit"),
+            (0x6BAACA8, "e8dfce5e01", "EditedBody"),
         )
     if "LoggerAbsent" not in addresses:
         widgets += (

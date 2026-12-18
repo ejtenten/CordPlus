@@ -154,7 +154,7 @@ internal static class UpdateTests
         catch (PhoenixChangedException ex)
         {
             Check(ex.Message == "Discord changed to Phoenix 3.0.2. Reopen the installer.",
-                "Transient target is retryable with the 0.5.7 fallback");
+                "Transient target is retryable");
         }
         File.WriteAllText(state, "next = \"2.0.101652\"");
         app.Change(false, () => {});
@@ -166,10 +166,12 @@ internal static class UpdateTests
     static void PhoenixUpdates(string root)
     {
         byte[] stock = Encoding.ASCII.GetBytes("second stock"), mod = Encoding.ASCII.GetBytes("second mod");
+        byte[] previous = Encoding.ASCII.GetBytes("older CordPlus");
         var profiles = new[] {
             new PhoenixProfile(Settings.Original, Settings.CordPlus, Settings.WriteUI),
             new PhoenixProfile(Phoenix.Hash(new MemoryStream(stock)), Phoenix.Hash(new MemoryStream(mod)),
-                output => { output.SetLength(0); output.Write(mod, 0, mod.Length); })
+                output => { output.SetLength(0); output.Write(mod, 0, mod.Length); },
+                Phoenix.Hash(new MemoryStream(previous)))
         };
         string first = AddBuild(root, "2.0.9", Settings.Stock);
         AddBuild(root, "invalid", stock);
@@ -179,6 +181,10 @@ internal static class UpdateTests
         File.WriteAllText(app.Launcher, "launcher");
         File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = \"phoenix\"");
         app.Change(true, () => {});
+        Check(app.VerifiedReference == Settings.Version &&
+              Updates.ReadRelease(Feed("1.0"), app.ClientVersion.ToString(), app.VerifiedReference) != null &&
+              Updates.ReadRelease(Feed("1.0", phoenix: "9.0.1"), app.ClientVersion.ToString(),
+                  app.VerifiedReference) == null, "A renamed, verified client can use its reference feed");
         Directory.CreateDirectory(app.Data);
         File.WriteAllText(app.BackgroundFile, "background");
         string prefs = Path.Combine(app.Data, "settings.ini");
@@ -201,6 +207,12 @@ internal static class UpdateTests
         File.WriteAllBytes(next.Original, Settings.Stock);
         Reject(() => next.Change(false, () => {}));
         File.WriteAllBytes(next.Original, stock);
+        File.WriteAllBytes(second, previous);
+        Check(app.KeepOnNewBuild() && Phoenix.Hash(second) == profiles[1].CordPlus &&
+              Phoenix.Hash(next.Original) == profiles[1].Original && File.ReadAllText(prefs) == "preferences" &&
+              File.ReadAllText(app.BackgroundFile) == "background", "Upgrade a returning folder with an older release");
+        File.WriteAllBytes(second, stock);
+        Check(app.KeepOnNewBuild() && next.Installed(), "Restore a repaired target with a valid backup");
         next.Change(false, () => {});
         Check(Phoenix.Hash(second) == profiles[1].Original, "Restore the correct original");
         next.Change(true, () => {});

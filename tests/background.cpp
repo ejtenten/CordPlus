@@ -114,9 +114,17 @@ int wmain(int argc, wchar_t** argv) {
     workspace.quads = panels;
     workspace.count = 7;
     PreviewMetrics metrics = {};
+    checkEditorFrame(workspace, metrics, 1);
+    CHECK(metrics.closed == 0);
     CHECK(wide.measure(workspace, 42, metrics));
     CHECK(metrics.revision == 2 && metrics.window == 42 && metrics.servers == 68 &&
           metrics.chat == 438 && metrics.members == 1760 && metrics.top == 40 && metrics.header == 102);
+    workspace.count = 4;
+    checkEditorFrame(workspace, metrics, 1);
+    CHECK(metrics.closed == 1);
+    workspace.count = 7;
+    checkEditorFrame(workspace, metrics, 2);
+    CHECK(metrics.closed == 1);
     workspace.count = 4;
     panels[2].width = 250;
     panels[3].mask[0] = 318;

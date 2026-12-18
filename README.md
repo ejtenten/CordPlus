@@ -1,6 +1,6 @@
-# CordPlus 0.5.12
+# CordPlus 0.5.14
 
-Wersja robocza dla Discord Phoenix **2.0.101321** i **2.0.101652** na Windows x64. W obu profilach karty **CordPlus → Plugins** i **Settings** znajdują się w ustawieniach Discorda po Games & Apps. Siedem wtyczek jest początkowo wyłączonych. Obie opcje odznak są domyślnie włączone. Zapisane wybory mają pierwszeństwo.
+Wersja robocza dla Discord Phoenix **2.0.101321** i **2.0.101652** na Windows x64. W obu profilach karty **CordPlus → Plugins** i **Settings** znajdują się w ustawieniach Discorda po Games & Apps. Osiem wtyczek jest początkowo wyłączonych. Obie opcje odznak są domyślnie włączone. Zapisane wybory mają pierwszeństwo.
 
 Wzorem interfejsu i zachowania wtyczek jest 0.5.7. W poprawionej kompilacji 0.5.12 na Phoenix 2.0.101652 sprawdzono w działającym Discordzie obie karty CordPlus, okno opcji PlatformIndicators i przejścia do stron „Język i czas” oraz „Phoenix”.
 
@@ -27,7 +27,15 @@ Zębatka po lewej stronie gwiazdki otwiera ustawienia wtyczki, również gdy wty
 | SilentTyping | Ukrywanie pisania osobno w DM-ach, grupach i na serwerach. |
 | NoReplyMention | Domyślne wyłączenie wzmianki osobno przy odpowiedzi znajomemu i osobie spoza listy znajomych. |
 
+## EditHistory
+
+W **CordPlus → Plugins** włącz **EditHistory** z pomarańczowym dymkiem. Gdy Phoenix odbierze zmianę treści Twojej lub cudzej wiadomości dostępnej w pamięci, nad bieżącym tekstem pojawi się jej wcześniejsza wersja zapisana szarą kursywą, np. *Spotkanie o ósmej - edited 19:42*. Godzina edycji jest podana w lokalnym czasie systemowym. Kolejne wersje są uporządkowane od najstarszej. Poprzedni tekst jest wyświetlany dosłownie, bez aktywnych wzmianek i formatowania Markdown.
+
+Historia działa niezależnie od **MessageLogger**. CordPlus przechowuje treść tylko w pamięci procesu, osobno dla każdego konta. Wyłączenie wtyczki ukrywa historię i zatrzymuje rejestrowanie kolejnych zmian. Pełne zamknięcie Discorda usuwa historię. Po zapełnieniu bufora 8 MiB klient pomija nowe wpisy do restartu. Wtyczka nie odtwarza edycji sprzed jej włączenia ani poprzednich wersji plików.
+
 ## ImageBackground
+
+Edytor pozostaje na środku przyciemnionego okna Discorda. Można przesuwać obrazy i miniatury w podglądzie. Zamknięcie ustawień lub opuszczenie karty **Plugins** zamyka edytor i odrzuca niezastosowane zmiany.
 
 Obrazy w głównym oknie Discorda są nakładane na kolor lub gradient motywu. Ustawienia i wyskakujące okna zasłaniają tło tam, gdzie się pojawiają. Pasek nowych wiadomości, przyciski i pole wpisywania zachowują kolory Discorda. Osobne okna zachowują własne tło.
 
@@ -85,6 +93,7 @@ Budowanie wymaga obu wzorców. Opcja -Phoenix101652 wskazuje nowszą wersję, do
 - `tests/verify_ui.py`, `tests/native_test.py` i `tests/features.py` uruchamiają scenariusze natywne. W `tests/emulation/` znajdują się środowiska Unicorn i scenariusze konkretnych funkcji.
 - `tests/UpgradePair.cs` jest dodatkowym testem przejścia między dwoma lokalnymi wydaniami.
 - `tests/current_test.py` sprawdza w profilu 101652 obsługę kliknięcia, wybór widoku i zawartość obu kart. Porównuje też obsługę stron „Język i czas” i „Phoenix” z oryginalnym klientem.
+- `tests/emulation/edit_history.py` sprawdza w obu profilach częściowe aktualizacje tekstu i wymianę całych wiadomości w Phoenix, kolejność wersji, czas lokalny, duplikaty, zmianę konta, limit pamięci oraz restart.
 
 Testy emulują część wywołań Windows i GPUI. Wygląd kart w działającym Discordzie i odznaki pomiędzy dwoma kontami wymagają oddzielnej weryfikacji.
 

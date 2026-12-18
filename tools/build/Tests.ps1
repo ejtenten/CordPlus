@@ -6,7 +6,7 @@ function Invoke-ManagedTests([string]$Compiler, [hashtable]$Options, [string]$St
     if ($LASTEXITCODE) { throw 'Update tests failed.' }
 
     $installer = $Options.Installer
-    & $Compiler /target:exe /main:InstallerTests /out:build\InstallerTests.exe @installer tests\InstallerTests.cs tests\BadgeTests.cs tests\BackgroundTests.cs
+    & $Compiler /target:exe /main:InstallerTests /define:CORDPLUS_TESTS /out:build\InstallerTests.exe @installer tests\InstallerTests.cs tests\BadgeTests.cs tests\BackgroundTests.cs
     if ($LASTEXITCODE) { throw 'Installer test compilation failed.' }
     & .\build\InstallerTests.exe $Staged
     if ($LASTEXITCODE) { throw 'Installer tests failed.' }

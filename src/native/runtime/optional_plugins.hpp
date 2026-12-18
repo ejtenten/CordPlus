@@ -10,6 +10,12 @@ extern "C" bool ImageWheel(const Byte*, float, float) {
     return false;
 }
 #endif
+#ifndef CP_EDIT_HISTORY
+extern "C" void HistoryAbsent() {}
+extern "C" void CaptureEdit() {}
+extern "C" void CaptureReplacement() {}
+extern "C" void AppendHistory() {}
+#endif
 #ifndef CP_MESSAGE_LOGGER
 // The fixture has no message hooks. These symbols keep the shared ASM linkable.
 extern "C" void LoggerAbsent() {

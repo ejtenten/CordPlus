@@ -15,6 +15,7 @@ from unicorn.x86_const import (
 )
 
 from build_settings import STATE, STATE_SIZE, UI, link_settings
+from catalog import ROOT, catalog
 
 
 class FeatureFixture:
@@ -24,6 +25,7 @@ class FeatureFixture:
 
     def __init__(self, source):
         self.image = source
+        self.plugin_ids = [spec["id"] for spec in catalog(ROOT / "plugins")]
         self.base = 0x140000000
         code, self.symbols = link_settings()
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -358,7 +360,8 @@ class FeatureFixture:
         self.cpu.emu_start(self.base + start, until, count=120000)
         assert self.reg(IP) == until, hex(self.reg(IP) - self.base)
 
-    def toggle(self, i, on):
+    def toggle(self, plugin, on):
+        i = self.plugin_ids.index(plugin)
         self.write(0x103000, struct.pack("<IIIBBxx", i, 1, 1, on, 0))
         self.put(C, 0x103000)
         self.put(D, on)

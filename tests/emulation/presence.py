@@ -89,7 +89,7 @@ def verify_indicators(vm):
 
     vm.presence({"desktop": "online", "web": "idle"})
     labels([])
-    vm.toggle(1, 1)
+    vm.toggle("platform_indicators", 1)
     labels([(537, 0x23A55AFF), (314, 0xF0B232FF)])
     for location in ("dmList", "members", "chat"):
         vm.option(location, False)
@@ -101,7 +101,7 @@ def verify_indicators(vm):
     vm.presence({"mobile": "online"}, "offline")
     labels([])
     vm.presence({"desktop": "online"})
-    vm.toggle(1, 0)
+    vm.toggle("platform_indicators", 0)
     labels([])
 
 
@@ -183,7 +183,7 @@ def verify_badges(vm):
         assert show(banner) == ["art", "badge", "wrap"]
         assert show(voice) == ["name+tag"]
         assert show(profile_name) == ["wrap"]
-    vm.toggle(1, 1)
+    vm.toggle("platform_indicators", 1)
     assert show(profile_name) == ["profile-name", (*screen, 20), "wrap"]
     vm.option("profiles", False)
     assert show(profile_name) == ["wrap"]
@@ -263,7 +263,7 @@ def verify_badges(vm):
     vm.option("self", True)
     account(vm.user, 4)
     assert show(profile_name) == ["wrap"]
-    vm.toggle(1, 0)
+    vm.toggle("platform_indicators", 0)
     vm.badge_test = vm.testing_dm = False
     vm.write(badges, bytes(168))
     print(

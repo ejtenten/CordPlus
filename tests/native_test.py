@@ -54,9 +54,10 @@ def verify_startup(vm):
 
 def verify_grid(vm):
     assert "switch" not in vm.observed
-    vm.check_layout([2, 2, 2, 1])
+    vm.check_layout([2, 2, 2, 2])
     names = [
         b"MessageLogger",
+        b"EditHistory",
         b"PlatformIndicators",
         b"ImageBackground",
         b"SilentTyping",
@@ -69,8 +70,9 @@ def verify_grid(vm):
     assert vm.layout == [default, *names, custom, soon]
     assert [icon for icon in vm.observed["icons"] if icon != b"icons/Settings.svg"][::2] == [
         b"icons/" + x + b".svg"
-        for x in [b"Chat", b"LaptopPhone", b"Image", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock"]
+        for x in [b"Chat", b"Chat", b"LaptopPhone", b"Image", b"Keyboard", b"At", b"MagnifyingGlassPlus", b"Clock"]
     ]
+    assert vm.observed["chatColors"] == [0xFF6875FF, 0xFFA447FF]
 
     def search(query=b""):
         vm.write(0x605098, bytes([len(query)]) + query)
@@ -83,20 +85,20 @@ def verify_grid(vm):
         search()
 
     keys = list(vm.stars)
-    assert list(vm.gears) == keys[1:5]
-    star(keys[5])
-    vm.check_layout([1, 2, 2, 2])
+    assert list(vm.gears) == keys[2:6]
+    star(keys[6])
+    vm.check_layout([1, 2, 2, 2, 1])
     star(keys[0])
-    vm.check_layout([2, 2, 2, 1])
-    assert vm.layout == [fav, names[0], names[5], default, *names[1:5], names[6], custom, soon]
+    vm.check_layout([2, 2, 2, 2])
+    assert vm.layout == [fav, names[0], names[6], default, *names[1:6], names[7], custom, soon]
     search(b"ZOOM")
     vm.check_layout([1])
     assert not vm.gears
-    assert vm.layout == [fav, names[5], default, empty, custom, empty]
+    assert vm.layout == [fav, names[6], default, empty, custom, empty]
     search(b"wHEn RePLying")  # description only
     vm.check_layout([1])
-    assert list(vm.gears) == [keys[4]]
-    assert vm.layout == [fav, empty, default, names[4], custom, empty]
+    assert list(vm.gears) == [keys[5]]
+    assert vm.layout == [fav, empty, default, names[5], custom, empty]
     search(b"unmatched")
     vm.check_layout([])
     assert vm.layout == [fav, empty, default, empty, custom, empty]
@@ -105,11 +107,11 @@ def verify_grid(vm):
         if key not in vm.favorites:
             star(key)
     assert vm.layout == [fav, *names, default, empty, custom, soon]
-    assert list(vm.gears) == keys[1:5]
+    assert list(vm.gears) == keys[2:6]
     for key in keys:
         star(key)
     assert vm.layout == [default, *names, custom, soon]
-    assert not vm.values and vm.observed["redraws"] == [42] * 14
+    assert not vm.values and vm.observed["redraws"] == [42] * 16
 
 
 def verify_options(vm):
@@ -165,8 +167,22 @@ def verify_options(vm):
     vm.write(vm.symbols["Badges"], struct.pack("<6Q", view, 0, 0, 0, 0, 700))
     click(gears[b"image_background"])
     assert vm.word(view + 72) == 1 and not vm.values
+    closed = view + 80 + 24 * 4096 + 52
+    frame()
+    assert not vm.word(closed)
+    vm.write(vm.symbols["ShowPlugins"], b"\x00")
+    frame()
+    assert vm.word(closed) == 1
+    vm.write(vm.symbols["ShowPlugins"], b"\x01")
+    click(gears[b"image_background"])
+    assert vm.word(view + 72) == 2
+    vm.write(vm.owner + 12, struct.pack("<I", 5))
+    frame()
+    assert vm.word(closed) == 2
+    vm.write(vm.owner + 12, struct.pack("<I", 4))
+    frame()
     vm.write(vm.symbols["Badges"], bytes(48))
-    print("OK  ImageBackground gear requests the editor while disabled")
+    print("OK  ImageBackground gear works while disabled, cancels on navigation and new settings instance")
 
     # Simulate another startup using the same INI, including a failed write and retry.
     vm.write(vm.symbols["Plugins"], bytes(160))

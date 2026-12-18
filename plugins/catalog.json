@@ -6,6 +6,12 @@
     "enabled": false
   },
   {
+    "id": "edit_history",
+    "name": "EditHistory",
+    "description": "Show earlier versions above edited messages until Discord restarts.",
+    "enabled": false
+  },
+  {
     "id": "platform_indicators",
     "name": "PlatformIndicators",
     "description": "Show devices in profiles, chat, member lists and one-to-one DMs.",

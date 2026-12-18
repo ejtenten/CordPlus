@@ -37,8 +37,23 @@ struct PreviewMetrics {
     Word target, revision, window;
     unsigned width, height;
     float servers, chat, members, top, header;
+    unsigned closed; // Last editor request cancelled by the settings frame or the renderer.
 };
 static_assert(sizeof(PreviewMetrics) == 56);
+
+static bool isSettingsMarker(const PanelQuad& q) {
+    constexpr auto tag = settingsMarker();
+    return !q.fill && q.color.a <= tag.a && q.color.h == tag.h && q.color.s == tag.s && q.color.l == tag.l;
+}
+
+// A dimmer alone can belong to any popup. Check the actual UserSettings
+// marker, even when a different overlay started earlier in paint order.
+inline void checkEditorFrame(const BackgroundSceneView& scene, volatile PreviewMetrics& preview,
+                             unsigned request) {
+    for (Word i = 0; i < scene.count; ++i)
+        if (isSettingsMarker(scene.quads[i])) return;
+    preview.closed = request;
+}
 
 struct WindowSize {
     unsigned width, height;
@@ -66,12 +81,10 @@ struct WindowSize {
     // A settings page can be as large as the entire workspace. Likewise an
     // inset modal can contain tall, square-edged panels of its own.
     Word firstOverlay(const BackgroundSceneView& scene) const {
-        constexpr auto tag = settingsMarker();
         bool workspace = false, controls = false;
         for (Word i = 0; i < scene.count; ++i) {
             const auto& q = scene.quads[i];
-            if (!q.fill && q.color.a <= tag.a && q.color.h == tag.h && q.color.s == tag.s && q.color.l == tag.l)
-                return i;
+            if (isSettingsMarker(q)) return i;
             if (!q.fill && q.color.a <= 0) continue;
             bool full = q.x <= 2 && q.x + q.width >= width - 2.f &&
                         q.y <= height * .1f && q.y + q.height >= height - 2.f &&

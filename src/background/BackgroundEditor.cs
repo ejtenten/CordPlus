@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -34,17 +35,14 @@ internal sealed class BackgroundEditor : Window
         Title = "ImageBackground · CordPlus";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
-        Background = Brushes.Transparent;
+        Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        SourceInitialized += (s, e) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(LockPosition);
         Preview = new DiscordPreview(draft, Refresh);
         RenderOptions.SetBitmapScalingMode(Preview, BitmapScalingMode.HighQuality);
         Find<Border>("PreviewHost").Child = Preview;
-        Find<Grid>("Header").MouseLeftButtonDown += (s, e) =>
-        {
-            if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-        };
         Find<Button>("CloseEditor").Click += (s, e) => Close();
         Find<Button>("Cancel").Click += (s, e) => Close();
         Find<Button>("Apply").Click += (s, e) => Apply();
@@ -98,8 +96,19 @@ internal sealed class BackgroundEditor : Window
         Refresh();
         if (current.SkippedFiles)
             Error("Unsupported files or files over 5 MB were skipped. Apply will remove them from this layout.");
-        Content = new Viewbox { Child = Scene, Stretch = Stretch.Uniform };
+        Content = new Viewbox {
+            Child = Scene, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12)
+        };
         SetClientLayout(layout);
+    }
+
+    // Block the system menu's Move command as well as title-bar dragging.
+    static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
+    {
+        if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
+        return IntPtr.Zero;
     }
 
     void SyncChanged(object sender, RoutedEventArgs e)
@@ -146,12 +155,6 @@ internal sealed class BackgroundEditor : Window
         Preview.Width = width;
         Preview.Height = height;
         Preview.Clip = new RectangleGeometry(new Rect(0, 0, width, height), 8, 8);
-        Scene.Measure(new Size(Scene.Width, double.PositiveInfinity));
-        Rect work = SystemParameters.WorkArea;
-        double scale = Math.Min(1, Math.Min((work.Width - 24) / Scene.Width,
-                                             (work.Height - 24) / Scene.DesiredSize.Height));
-        Width = Math.Ceiling(Scene.Width * scale);
-        Height = Math.Ceiling(Scene.DesiredSize.Height * scale);
     }
 
     void Browse()

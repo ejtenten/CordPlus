@@ -36,6 +36,16 @@ internal sealed class BackgroundSession : IDisposable
         public int Left, Top, Right, Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct Origin
+    {
+        public int X, Y;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool ClientToScreen(IntPtr window, ref Origin point);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]
     static extern bool GetClientRect(IntPtr window, out Bounds bounds);
     [DllImport("user32.dll")]
@@ -61,6 +71,28 @@ internal sealed class BackgroundSession : IDisposable
         if (returnFocus) SetForegroundWindow(owner);
         dialog.Close();
         if (returnFocus && IsIconic(owner)) ShowWindowAsync(owner, 9); // SW_RESTORE
+    }
+
+    // The WPF helper owns the file picker and preview. Its transparent
+    // surface follows only Discord's client area, including on a second monitor.
+    internal static void FitEditor(Window dialog, IntPtr window)
+    {
+        Bounds bounds;
+        var origin = new Origin();
+        if (!GetClientRect(window, out bounds) || !ClientToScreen(window, ref origin)) return;
+        var handle = new WindowInteropHelper(dialog).EnsureHandle();
+        var transform = HwndSource.FromHwnd(handle).CompositionTarget.TransformFromDevice;
+        var position = transform.Transform(new Point(origin.X, origin.Y));
+        var size = transform.Transform(new Vector(bounds.Right, bounds.Bottom));
+        dialog.Left = position.X;
+        dialog.Top = position.Y;
+        dialog.Width = size.X;
+        dialog.Height = size.Y;
+    }
+
+    internal static bool EditorRequested(MemoryMappedViewAccessor view, int next, int last, bool open)
+    {
+        return (next != last || open) && next != view.ReadInt32(BadgeView.EditorClosed);
     }
 
     BackgroundSession(Process client, MemoryMappedViewAccessor view, string path)
@@ -137,6 +169,11 @@ internal sealed class BackgroundSession : IDisposable
     void Update()
     {
         int next = control.ReadInt32(BadgeView.Editor);
+        if (!EditorRequested(control, next, request, editor != null))
+        {
+            if (editor != null) editor.Close();
+            request = next;
+        }
         bool enabled = control.ReadInt32(BadgeView.Background) == 1;
         if (!enabled)
         {
@@ -151,9 +188,17 @@ internal sealed class BackgroundSession : IDisposable
         Bounds bounds;
         if (window == IntPtr.Zero || !GetClientRect(window, out bounds))
         {
+            if (editor != null) editor.Close();
             process.Refresh();
             return;
         }
+        if (!IsWindowVisible(window))
+        {
+            if (editor != null) editor.Close();
+            request = next;
+            return;
+        }
+        if (editor != null && new WindowInteropHelper(editor).Owner != window) editor.Close();
         if (IsIconic(window) || bounds.Right < 1 || bounds.Bottom < 1) return;
         var client = new Size(bounds.Right, bounds.Bottom);
         var size = Target(bounds.Right, bounds.Bottom);
@@ -181,23 +226,27 @@ internal sealed class BackgroundSession : IDisposable
             {
                 var dialog = new BackgroundEditor(saved, panels, layout =>
                 {
+                    if (control.ReadInt32(BadgeView.EditorClosed) == request) return;
                     layout.Save(file);
                     saved = layout;
                     loadError = false;
                     lastSize = Size.Empty;
                 });
                 new WindowInteropHelper(dialog).Owner = window;
+                FitEditor(dialog, window);
                 if (loadError) dialog.Error("Couldn’t load your saved background. Apply a new layout to replace it.");
                 dialog.Closed += (s, e) =>
                 {
                     editor = null;
                     control.Write(BadgeView.Preview, 0L);
                 };
-                dialog.Show();
                 editor = dialog;
+                request = next;
+                dialog.Show();
             }
             else
             {
+                FitEditor(editor, window);
                 editor.SetClientLayout(panels);
                 if (next != request) editor.Activate();
             }

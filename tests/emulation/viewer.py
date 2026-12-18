@@ -47,7 +47,7 @@ def verify_timestamps(vm):
         return text
 
     for on in (0, 1, 0):
-        vm.toggle(6, on)
+        vm.toggle("better_timestamps", on)
         assert (b"{second}" in clock(0x6D6CFD1, 1, midnight + 37, 3600, b"pl")) == bool(on)
         for hour24 in (0, 1):
             for site in (0x6D6CEBC, 0x6D6CF69, 0x6D6CFD1):
@@ -109,7 +109,7 @@ def verify_zoom(vm):
         return struct.unpack("<f", vm.read(viewer + 0x4E8, 4))[0]
 
     for on in (0, 1, 0):
-        vm.toggle(5, on)
+        vm.toggle("image_zoom", on)
         wheel(0, 20, on, current=1)
         vm.write(item + 0x2F2, b"\x00")  # hidden preview
         wheel(0, 20, False, current=1)

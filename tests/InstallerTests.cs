@@ -104,6 +104,58 @@ internal static class InstallerTests
         }
     }
 
+    static void CheckTransition()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine("build", "transition-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            string root = Path.Combine(dir.FullName, "Discord");
+            string first = Directory.CreateDirectory(Path.Combine(root, "phoenix-2.0.1")).FullName;
+            byte[] stock = { 1, 2, 3, 4 }, updated = { 4, 3, 2, 1 };
+            var profile = new PhoenixProfile(Phoenix.Hash(new MemoryStream(stock)),
+                Phoenix.Hash(new MemoryStream(updated)), stream =>
+                {
+                    stream.Position = 0;
+                    stream.Write(updated, 0, updated.Length);
+                });
+            File.WriteAllBytes(Path.Combine(first, "Discord.exe"), stock);
+            var app = new Phoenix(root, new[] { profile });
+            File.WriteAllText(app.Launcher, "launcher");
+            File.WriteAllText(Path.Combine(root, "launcher_settings.toml"), "distribution = 'phoenix'");
+            Directory.CreateDirectory(app.Data);
+            app.Change(true, () => {});
+            string state = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "install-state")).FullName,
+                "phoenix.toml");
+            File.WriteAllText(state, "next = '2.0.2'");
+            string candidate = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "phoenix-2.0.2")).FullName,
+                "Discord.exe");
+            int waits = 0, offers = 0;
+            UpdateMonitor.FinishTransition(app, ms =>
+            {
+                Check(ms == 1000, "One-second update check");
+                if (++waits == 1) File.WriteAllBytes(candidate, new byte[] { 1, 2 });
+                if (waits == 3) File.WriteAllBytes(candidate, stock);
+            }, version => ++offers);
+            var next = app.Refresh();
+            Check(waits == 3 && offers == 0 && next.Installed() &&
+                  Phoenix.Hash(next.Original) == profile.Original, "Missing, partial, then complete Phoenix");
+            File.WriteAllText(state, "next = '2.0.3'");
+            string unknown = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "phoenix-2.0.3")).FullName,
+                "Discord.exe");
+            File.WriteAllBytes(unknown, new byte[] { 9 });
+            waits = 0;
+            UpdateMonitor.FinishTransition(next, ms => ++waits, version =>
+            {
+                Check(version.ToString() == "2.0.3" && waits == 8, "Defer lookup until the last attempt");
+                ++offers;
+            });
+            Check(waits == 8 && offers == 1 && File.ReadAllBytes(unknown)[0] == 9 &&
+                  !File.Exists(unknown + ".cordplus-original"), "Unrecognized client remains unchanged");
+            Console.WriteLine("OK  incomplete Phoenix, delayed completion, single fallback and untouched unknown EXE");
+        }
+        finally { dir.Delete(true); }
+    }
+
     static void CheckRestart()
     {
         int elapsed = 0, polls = 0;
@@ -279,6 +331,7 @@ internal static class InstallerTests
     static void Main(string[] args)
     {
         BadgeTests.Run();
+        CheckTransition();
         CheckRestart();
         BackgroundTests.Run();
         foreach (int size in new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 })

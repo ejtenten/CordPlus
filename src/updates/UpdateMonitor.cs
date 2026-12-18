@@ -9,10 +9,10 @@ internal static class UpdateMonitor
     const int LocalCheckMs = 15000;
 
     internal static long ReleaseState(byte[] json, Version installed, out string label,
-        string phoenix = Settings.Version)
+        string phoenix = Settings.Version, string reference = null)
     {
         label = null;
-        var feed = Updates.ReadRelease(json, phoenix);
+        var feed = Updates.ReadRelease(json, phoenix, reference);
         if (feed == null)
             return Unavailable;
         Version offered = Updates.Parse(feed.version);
@@ -29,7 +29,7 @@ internal static class UpdateMonitor
         try
         {
             state = ReleaseState(Updates.FetchFeed(), Phoenix.VersionNumber, out label,
-                phoenix.ClientVersion.ToString());
+                phoenix.ClientVersion.ToString(), phoenix.VerifiedReference);
         }
         catch (Exception)
         {
@@ -50,25 +50,48 @@ internal static class UpdateMonitor
         }
     }
 
-    static bool CheckLocalUpdate(Phoenix phoenix)
+    static void OfferUpdate(Phoenix phoenix, Version target)
+    {
+        try
+        {
+            string label;
+            if (ReleaseState(Updates.FetchFeed(), Phoenix.VersionNumber, out label,
+                    target.ToString()) == Available)
+                new UpdateNotice(label, phoenix.ClientWindow(), UpdateNotice.OpenPage).ShowDialog();
+        }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+    }
+
+    static bool CheckLocalUpdate(Phoenix phoenix, Action<Version> unsupported)
     {
         try { return phoenix.KeepOnNewBuild(); }
         catch (UnsupportedPhoenixException build)
         {
-            // Only offer the download page for a release targeting the new client.
-            try
-            {
-                string label;
-                if (ReleaseState(Updates.FetchFeed(), Phoenix.VersionNumber, out label,
-                        build.ClientVersion.ToString()) == Available)
-                    new UpdateNotice(label, phoenix.ClientWindow(), UpdateNotice.OpenPage).ShowDialog();
-            }
-            catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
-            return true;
+            // A nonempty EXE can still be in the middle of an update.
+            unsupported(build.ClientVersion);
         }
         catch (System.IO.IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         catch (UnauthorizedAccessException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         return false;
+    }
+
+    internal static void FinishTransition(Phoenix phoenix, Action<int> delay, Action<Version> offer)
+    {
+        Version pending = null;
+        AfterExit(() =>
+        {
+            System.Threading.Mutex installer = null;
+            if (!System.IO.Directory.Exists(phoenix.Data) ||
+                System.Threading.Mutex.TryOpenExisting(Phoenix.InstallerMutex, out installer))
+            {
+                if (installer != null) installer.Dispose();
+                pending = null;
+                return true;
+            }
+            return CheckLocalUpdate(phoenix, version => pending = version);
+        }, delay);
+        // Network requests and popups must not consume the launcher's retry window.
+        if (pending != null && phoenix.StillUnsupported(pending)) offer(pending);
     }
 
     // The launcher sometimes publishes its new target just after Phoenix exits.
@@ -93,7 +116,7 @@ internal static class UpdateMonitor
             long now = Badges.GetTickCount64();
             if (now - localCheck >= LocalCheckMs)
             {
-                CheckLocalUpdate(phoenix);
+                CheckLocalUpdate(phoenix, target => OfferUpdate(phoenix, target));
                 localCheck = now;
             }
             long age = now - checkedAt;
@@ -107,16 +130,6 @@ internal static class UpdateMonitor
             CheckVersion(phoenix, view, false);
             checkedAt = Badges.GetTickCount64();
         }
-        AfterExit(() =>
-        {
-            if (!System.IO.Directory.Exists(phoenix.Data)) return true;
-            System.Threading.Mutex installer;
-            if (System.Threading.Mutex.TryOpenExisting(Phoenix.InstallerMutex, out installer))
-            {
-                installer.Dispose();
-                return true;
-            }
-            return CheckLocalUpdate(phoenix);
-        }, System.Threading.Thread.Sleep);
+        FinishTransition(phoenix, System.Threading.Thread.Sleep, target => OfferUpdate(phoenix, target));
     }
 }

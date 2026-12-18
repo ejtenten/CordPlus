@@ -4,7 +4,7 @@ VERSION = "2.0.101652"
 ORIGINAL = "5936e95f13aa4112b1115afc9c2bd158b7d802681145f73d2f823dd202ce93b0"
 UI = 0x1FE42000
 STATE = UI + 0x14000
-STATE_SIZE = 0x121000
+STATE_SIZE = 0x121000 + 0x810000
 END_OF_SECTIONS = 0x1FE2F800
 TEXT_END = 0x13080600
 DATA_END = 0x1E715200
@@ -14,8 +14,8 @@ CF_RVA = 0x193F5EDC
 CF_TABLE = CF_RVA - 0x1A00
 CF_COUNT = 197602
 CF_SIZE = CF_COUNT * 4
-PLUGINS = ("message_logger", "platform_indicators", "image_background", "silent_typing",
-           "no_reply_mention", "image_zoom", "better_timestamps")
+PLUGINS = ("message_logger", "edit_history", "platform_indicators", "image_background",
+           "silent_typing", "no_reply_mention", "image_zoom", "better_timestamps")
 
 SETTINGS = {
     "ShowPlugins": STATE,
@@ -92,6 +92,9 @@ SETTINGS = {
     "Badges": STATE + 3120,
     "Devices": STATE + 4096,
     "Deleted": STATE + 0x101000,
+    "History": STATE + 0x121000,
+    "HistoryOn": STATE + 10,
+    "CloneEdit": 0xA7B9BF0,
     "BannerAny": 0xB10A3F8,
     "RowHost": 0xAE4291C,
     "AddHost": 0x985F670,
@@ -219,6 +222,11 @@ WIDGETS = (
     (0xDC0CE01, "488b8500090000", "DeletedEvents"),
     (0x718B2E4, "e82576e5ff", "DeletedStyle"),
     (0x6FDD0F9, "0f10060f2945d0", "DeletedText"),
+    (0xDBBD2A0, "e84bc9bffc", "CachedEdit"),
+    (0xDC10612, "e8d995bafc", "InlineEdit"),
+    (0xDBBCD33, "e8082a0005", "ReplaceEdit"),
+    (0xDBBE561, "e8da110005", "SharedEdit"),
+    (0x6FDD532, "e8a947d001", "EditedBody"),
     (0x718674C, "4889c24c8ba5a8060000", "DeletedMedia"),
     (0x718B8CD, "4885c00f9585f8000000", "AlternateMedia"),
     (0x71832F4, "e86ec61400", "MessageReactions"),

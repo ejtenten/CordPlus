@@ -102,7 +102,18 @@ internal static class UpgradePair
                       Directory.GetFiles(Path.GetDirectoryName(checker), "Update-*.exe").Length == 1 &&
                       File.ReadAllBytes(checker).SequenceEqual(File.ReadAllBytes(args[1])),
                 "Preserved preferences and kept only the new local checker");
-            if (after.GetMethod("KeepOnNewBuild", Methods) != null)
+            // The release build uses the real installer mutex. A separate
+            // ProfileMigration test covers the handoff while setup is open.
+            if (args.Length == 5 && args[4] == "--upgrade-only")
+            {
+                Call(after, fresh, "Change", false, (Action)(() => {}), false);
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var stock = File.OpenRead(original))
+                using (var restored = File.OpenRead(client))
+                    Check(sha.ComputeHash(stock).SequenceEqual(sha.ComputeHash(restored)) &&
+                        !File.Exists(client + ".cordplus-original"), "Restored original after direct upgrade");
+            }
+            else if (after.GetMethod("KeepOnNewBuild", Methods) != null)
             {
                 // Simulate a launcher moving the same verified executable to a new folder.
                 var folder = Directory.CreateDirectory(Path.Combine(root, "phoenix-3.0.200000"));

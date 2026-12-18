@@ -1,3 +1,51 @@
+; The owned update String is cloned before Phoenix drops the old Arc<str>.
+; Both paths pass the inner Message (without its 16-byte Arc header).
+PUBLIC CachedEdit, InlineEdit, EditedBody
+EXTERN HistoryOn:BYTE, CloneEdit:PROC, CaptureEdit:PROC, AppendHistory:PROC, AddTime:PROC
+CachedEdit PROC
+    cmp HistoryOn, 0
+    je CloneEdit
+    mov r8, rbx
+    mov r9, [rsi+180h]
+    jmp CaptureEdit
+CachedEdit ENDP
+
+InlineEdit PROC
+    cmp HistoryOn, 0
+    je CloneEdit
+    lea r8, [r12+r13]
+    mov r9, [rdx+0D0h]
+    jmp CaptureEdit
+InlineEdit ENDP
+
+; Full MESSAGE_UPDATE replacements bypass the String clone. At the final
+; copy the accepted new Message is in RDX. The previous one is either
+; the unique inner Message in RDI or the shared Arc in RSI.
+PUBLIC ReplaceEdit, SharedEdit
+EXTERN CaptureReplacement:PROC, memcpy:PROC
+ReplaceEdit PROC
+    cmp HistoryOn, 0
+    je memcpy
+    mov r9, rdi
+    jmp CaptureReplacement
+ReplaceEdit ENDP
+
+SharedEdit PROC
+    cmp HistoryOn, 0
+    je memcpy
+    lea r9, [rsi+10h]
+    jmp CaptureReplacement
+SharedEdit ENDP
+
+; Both chat layouts attach the formatted body to a vertical Leyline node.
+; R15 holds the outer Arc here, just as in DeletedText below.
+EditedBody PROC
+    cmp HistoryOn, 0
+    je AddTime
+    mov r8, [r15+1F8h]
+    jmp AppendHistory
+EditedBody ENDP
+
 ; Accept the delete reducer and confirmed deletions from the local user.
 ; The local cache helper is also used for failed sends and our own trash
 ; button. Only retain through it when called by the confirmation handler.
