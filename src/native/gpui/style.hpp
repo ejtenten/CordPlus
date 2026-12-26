@@ -32,6 +32,7 @@ namespace Style {
 
     constexpr unsigned char Absolute = 1;
     constexpr unsigned char Wrap = 1;
+    constexpr unsigned char FlexEnd = 3;
     constexpr unsigned char Center = 4;
     constexpr unsigned char Pointer = 5;
 } // namespace Style

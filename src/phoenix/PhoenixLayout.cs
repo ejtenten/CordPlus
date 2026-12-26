@@ -7,11 +7,11 @@ using System.Security.Cryptography;
 
 // Coordinates in the reference map are RVAs. The search is confined to the
 // Phoenix x64 code section. A partial match is useful only for diagnostics.
-internal sealed class PhoenixLayout
+internal sealed partial class PhoenixLayout
 {
     const int TextRva = 0x1000, TextStart = 0x400, Bias = TextRva - TextStart;
     readonly int DataStart, DataEnd;
-    internal readonly bool Modern;
+    internal readonly bool Modern, Latest;
     readonly Dictionary<int, int> locations = new Dictionary<int, int>();
     readonly List<Point> points = new List<Point>();
     string headerHash, dataHash;
@@ -73,12 +73,13 @@ internal sealed class PhoenixLayout
         }
     }
 
-    PhoenixLayout(bool modern)
+    PhoenixLayout(bool modern, bool latest)
     {
         Modern = modern;
-        DataStart = modern ? 0x13080600 : 0x115F6400;
-        DataEnd = modern ? 0x1E715200 : 0x1C7E1E00;
-        string resource = modern ? "CordPlus.PhoenixMap101652" : "CordPlus.PhoenixMap";
+        Latest = latest;
+        DataStart = latest ? 0x1410BC00 : modern ? 0x13080600 : 0x115F6400;
+        DataEnd = latest ? 0x20665A00 : modern ? 0x1E715200 : 0x1C7E1E00;
+        string resource = latest ? "CordPlus.PhoenixMap101989" : modern ? "CordPlus.PhoenixMap101652" : "CordPlus.PhoenixMap";
         using (var stream = typeof(PhoenixLayout).Assembly.GetManifestResourceStream(resource))
         using (var reader = new StreamReader(stream))
         {
@@ -106,17 +107,27 @@ internal sealed class PhoenixLayout
             if (length <= 0 || length > 512 * 1024 * 1024 || length > file.Length - TextStart) return null;
             // Choose the closest reference for diagnostics. A matching section
             // size is never sufficient for an installation.
-            var layout = new PhoenixLayout(length >= (0x115F6000 + 0x13080200) / 2);
+            var layout = new PhoenixLayout(length >= (0x115F6000 + 0x13080200) / 2,
+                length >= (0x13080200 + 0x1410B800) / 2);
             if (report != null) report.WriteLine("Reference Phoenix " +
-                (layout.Modern ? "2.0.101652" : "2.0.101321"));
+                (layout.Latest ? "2.0.101989" : layout.Modern ? "2.0.101652" : "2.0.101321"));
+            layout.Portable = layout.Latest && length != 0x1410B800;
             bool complete = layout.Search(file, length, sha, report);
+            if (layout.Portable)
+            {
+                bool portable = complete && layout.CheckPortable(file, header, sha);
+                layout.Compatible = portable;
+                if (report != null)
+                    report.WriteLine("{0}. Relocated sections and data: {1}. Full match: {1}", layout.Summary, portable);
+                return layout;
+            }
             // A rebuild can change the timestamp, checksum and certificate.
             Array.Clear(header, 0x80, 4);
             Array.Clear(header, 0xd0, 4);
             Array.Clear(header, 0x120, 8);
             bool geometry = HexDigest(sha.ComputeHash(header)) == layout.headerHash;
             layout.Compatible = complete && geometry && file.Length >= layout.DataEnd &&
-                layout.SameData(file, sha);
+                layout.SameData(file, sha) && (!layout.Latest || layout.CheckCopyTable(file, 0x1410D000, 0x1410BC00, 0xC438800));
             if (report != null)
                 report.WriteLine("{0}. PE layout: {1}. Full match: {2}", layout.Summary, geometry, layout.Compatible);
             return layout;
@@ -136,11 +147,27 @@ internal sealed class PhoenixLayout
         {
             int n = file.Read(buffer, 0, Math.Min(remaining, buffer.Length));
             if (n == 0) return false;
+            // LLD embeds the build timestamp in each debug record and a
+            // build ID in the PDB signature. Keep the directory, type, path,
+            // table entries and every other byte of the data section exact.
+            if (Latest)
+            {
+                int start = DataEnd - remaining;
+                MaskDebug(buffer, start, n, 0x1ADF465C, 4);
+                MaskDebug(buffer, start, n, 0x1ADF4678, 4);
+                MaskDebug(buffer, start, n, 0x1ADF4694, 8);
+            }
             sha.TransformBlock(buffer, 0, n, null, 0);
             remaining -= n;
         }
         sha.TransformFinalBlock(buffer, 0, 0);
         return HexDigest(sha.Hash) == dataHash;
+    }
+
+    static void MaskDebug(byte[] buffer, int start, int count, int offset, int size)
+    {
+        int left = Math.Max(start, offset), right = Math.Min(start + count, offset + size);
+        if (right > left) Array.Clear(buffer, left - start, right - left);
     }
 
     bool Search(Stream file, int length, SHA256 sha, TextWriter report)
@@ -201,6 +228,12 @@ internal sealed class PhoenixLayout
         {
             if (p.Target == 0) continue;
             int target = p.Target;
+            if (Portable && target >= DataStart + Bias)
+            {
+                if (p.Destination < 0 || p.Destination > int.MaxValue || locations.ContainsKey(target)) return false;
+                locations.Add(target, (int)p.Destination);
+                continue;
+            }
             if (target < DataStart + Bias && !locations.TryGetValue(p.Target, out target)) return false;
             if (p.Destination != target) return false;
         }
@@ -222,9 +255,9 @@ internal sealed class PhoenixLayout
     internal static void WriteSite(FileStream file, PhoenixLayout layout, int position, byte[] data)
     {
         int delta = layout == null ? 0 : layout.Delta(position + Bias);
-        if (delta != 0 && data.Length >= 5)
+        if (layout != null && (delta != 0 || layout.Portable) && data.Length >= 5)
         {
-            int relative = checked(BitConverter.ToInt32(data, 1) - delta);
+            int relative = checked(BitConverter.ToInt32(data, 1) - delta + (layout.Portable ? layout.UiShift : 0));
             Buffer.BlockCopy(BitConverter.GetBytes(relative), 0, data, 1, 4);
         }
         file.Position = position + delta;

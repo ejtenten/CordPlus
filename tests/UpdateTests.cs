@@ -64,6 +64,7 @@ internal static class UpdateTests
     {
         Check(Phoenix.Label(new Version(0, 4, 0, 0)) == "0.4.0" &&
                   Phoenix.Display(new Version(0, 4, 0, 0)) == "0.4" &&
+                  Phoenix.Display(new Version(0, 6, 0, 0)) == "0.6.0" &&
                   Phoenix.Display(new Version(0, 4, 0, 1)) == "0.4.0.1",
             "Release and display labels");
         var current = new Version(0, 3, 9, 0);
@@ -223,6 +224,36 @@ internal static class UpdateTests
         Reject(() => unknown.Change(true, () => { throw new Exception("Unknown build closed Discord"); }));
         Check(unknown.Client == future && !File.Exists(unknown.Original) && File.ReadAllBytes(future).Length == 3 &&
               Phoenix.Hash(second) == profiles[1].CordPlus, "No fallback to old folders or writes on unknown builds");
+        File.WriteAllBytes(second, previous);
+        File.WriteAllBytes(second + ".cordplus-original", Settings.Stock);
+        Reject(() => unknown.RestoreInstallations(item => { throw new Exception("Closed before verifying backups"); }));
+        Check(Phoenix.Hash(first) == Settings.CordPlus, "Invalid second backup prevents partial uninstall");
+        File.WriteAllBytes(second + ".cordplus-original", stock);
+        File.Delete(first + ".cordplus-original");
+        Reject(() => unknown.RestoreInstallations(item => { throw new Exception("Closed without backup"); }));
+        File.WriteAllBytes(first + ".cordplus-original", Settings.Stock);
+        Reject(() => unknown.RestoreInstallations(item =>
+        {
+            if (item.Client == first) File.WriteAllBytes(first, previous);
+            else File.WriteAllBytes(second, Settings.Updated);
+        }));
+        File.WriteAllBytes(first, Settings.Updated);
+        File.WriteAllBytes(second, previous);
+        File.Delete(unknown.Launcher);
+        File.Delete(Path.Combine(root, "launcher_settings.toml"));
+        int closed = 0;
+        unknown.RestoreInstallations(item =>
+        {
+            Check(item.Client == first || item.Client == second, "Unknown client closed");
+            ++closed;
+        });
+        Check(closed == 2 && Phoenix.Hash(first) == Settings.Original && Phoenix.Hash(second) == profiles[1].Original &&
+              !File.Exists(first + ".cordplus-original") && !File.Exists(second + ".cordplus-original") &&
+              File.ReadAllBytes(future).Length == 3 && !File.Exists(unknown.Original),
+            "Restore both CordPlus releases independently without a launcher or supported active build");
+        unknown.RestoreInstallations(item => { throw new Exception("Already restored"); });
+        Check(new Phoenix(Path.Combine(root, "missing")).FindInstallations().Count == 0,
+            "Removed Phoenix folders allow cleanup");
         app.CleanRemoval();
         Check(!Directory.Exists(app.Data), "Remove CordPlus data");
         Console.WriteLine("OK  Phoenix discovery, two profiles, automatic upgrade, rollback and unknown builds");

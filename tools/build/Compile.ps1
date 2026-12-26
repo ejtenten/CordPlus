@@ -15,18 +15,18 @@ function Invoke-PluginCompiler([hashtable]$Tools, [switch]$Fixture) {
     }
 }
 
-function Get-CurrentReference([string]$Path) {
+function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
     if (!$Path) {
-        $Path = '.work\phoenix-2.0.101652.original'
+        $Path = ".work\phoenix-2.0.$Build.original"
         if (!(Test-Path -LiteralPath $Path)) {
-            $Path = "$env:LOCALAPPDATA\Discord\phoenix-2.0.101652\Discord.exe"
+            $Path = "$env:LOCALAPPDATA\Discord\phoenix-2.0.$Build\Discord.exe"
         }
     }
     if (Test-Path -LiteralPath "$Path.cordplus-original") { $Path += '.cordplus-original' }
     return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
 }
 
-function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101652) {
+function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101652, [string]$Phoenix101989, [string]$Phoenix102170) {
     $current = Get-CurrentReference $Phoenix101652
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
@@ -41,7 +41,12 @@ function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoeni
     if ($LASTEXITCODE) { throw 'Phoenix 101652 compilation failed.' }
     & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101652\settings.obj src\native\phoenix_101652.asm
     if ($LASTEXITCODE) { throw 'Phoenix 101652 assembly failed.' }
-    & $Tools.Python tools\build_settings.py $Phoenix $current
+    New-Item -ItemType Directory -Force build\101989 | Out-Null
+    & $Tools.Cpp /nologo /c /utf-8 /std:c++17 /W4 /WX /O2 /Oi /GR- /Zl /DCP_101989 @includes /Ibuild\101652 /Ibuild /Iplugins /Fobuild\101989\plugins.obj src\native\phoenix_101652.cpp
+    if ($LASTEXITCODE) { throw 'Phoenix 101989 compilation failed.' }
+    & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101989\settings.obj src\native\phoenix_101989.asm
+    if ($LASTEXITCODE) { throw 'Phoenix 101989 assembly failed.' }
+    & $Tools.Python tools\build_settings.py $Phoenix $current $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Unsupported Phoenix binary or build error.' }
 }
 

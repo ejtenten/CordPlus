@@ -4,6 +4,7 @@ import struct
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
 from unicorn.x86_const import (
     UC_X86_REG_RSP as SP,
+    UC_X86_REG_RBX as BX,
     UC_X86_REG_RIP as IP,
     UC_X86_REG_RCX as C,
     UC_X86_REG_RDX as D,
@@ -12,19 +13,23 @@ from unicorn.x86_const import (
     UC_X86_REG_RAX as A,
 )
 
-from build_settings import BUILD, legacy, current, link_settings
+from build_settings import BUILD, legacy, current, latest, link_settings
 
 
 class SettingsFixture:
     """Run a render or click with a fresh layout and a persistent set of preferences."""
 
-    def __init__(self, image, is_release, modern=False):
+    def __init__(self, image, is_release, modern=False, newest=False):
         self.release = is_release
         self.modern = modern
-        profile = current if modern else legacy
+        self.newest = newest
+        self.switch_capture = 0x248 if newest else 0x240
+        self.div_id = 0x3C8 if newest else 0x390
+        self.hover = 0x498 if newest else 0x460
+        profile = newest if newest else current if modern else legacy
         SETTINGS, STATE, UI = profile.SETTINGS, profile.STATE, profile.UI
         self.version, self.display = (BUILD / "version.h").read_text("ascii").split('"')[1::2]
-        folder = BUILD / "101652" if modern else BUILD if self.release else BUILD / "fixture"
+        folder = BUILD / profile.VERSION.split(".")[-1] if newest else BUILD / "101652" if modern else BUILD if self.release else BUILD / "fixture"
         code, self.symbols = link_settings(folder, profile=profile)
         self.engine = Uc(UC_ARCH_X86, UC_MODE_64)
         self.reg, self.put = self.engine.reg_read, self.engine.reg_write
@@ -81,7 +86,7 @@ class SettingsFixture:
         }
         if modern:
             self.calls.update({SETTINGS["AllocStart"]: "AllocGuard", SETTINGS["AllocBytes"]: "AllocBytes",
-                               SETTINGS["TitleBody"]: "SetTitle", 0xD42350: "GrowModal"})
+                               SETTINGS["TitleBody"]: "SetTitle", (0x8B5120 if newest else 0xD42350): "GrowModal"})
         else:
             self.calls.update({0x1320: "AllocGuard", 0x63E4100: "AllocateHover", 0xA059B51: "GrowModal"})
         imports = ("Env", "Launch", "WaitProcess", "CloseObject", "Dialog", "Attributes")
@@ -103,7 +108,9 @@ class SettingsFixture:
             "ModalFooter",
         )
         pages = {SETTINGS[key] & ~4095 for key in native if key in SETTINGS}
-        if modern:
+        if newest:
+            pages.update({0xA507000, 0xBAA6000, 0xBAA5000})
+        elif modern:
             pages.update({0xA972000, 0x918A000, 0x916F000})
         else:
             pages.update({(SETTINGS["MakeStyle"] & ~4095) + 4096, 0x85CC000})
@@ -147,10 +154,10 @@ class SettingsFixture:
         return bytes(self.read(self.word(s + 8), self.word(s + 16)))
 
     def button(self, ptr, index):
-        assert self.read(ptr + 0x32C, 1)[0] == {65: 1, 200: 0}.get(index, 2)
-        capture = self.word(ptr + 0x2C0) + 16
+        assert self.read(ptr + (0x357 if self.newest else 0x32C), 1)[0] == {65: 1, 200: 0}.get(index, 2)
+        capture = self.word(ptr + (0x2E8 if self.newest else 0x2C0)) + 16
         assert int.from_bytes(self.read(capture, 4), "little") == index
-        assert self.word(self.word(ptr + 0x2C8) + 40) == self.symbols["CheckPlugin"]
+        assert self.word(self.word(ptr + (0x2F0 if self.newest else 0x2C8)) + 40) == self.symbols["CheckPlugin"]
         self.observed[index] = bytes(self.read(capture, 16))
 
     def check_layout(self, expected):
@@ -258,14 +265,14 @@ class SettingsFixture:
             if active:
                 ptr = 0x60C000
                 self.write(self.reg(C), struct.pack("<QQ", 0, ptr))
-                self.write(ptr + 0x390, b"\xff")
-                self.write(ptr + 0x460, bytes(8))
+                self.write(ptr + self.div_id, b"\xff")
+                self.write(ptr + self.hover, bytes(8))
                 self.write(ptr + 0x2E8, struct.pack("<QQQ", 1, ptr + 0x500, 0))
                 self.observed["download"] = ptr
         if name == "AddDiv" and "download" in self.observed:
             ptr = self.observed.pop("download")
-            assert self.label(ptr + 0x398) == b"cordplus-download"
-            assert self.word(ptr + 0x460) == self.observed.pop("hover")
+            assert self.label(ptr + self.div_id + 8) == b"cordplus-download"
+            assert self.word(ptr + self.hover) == self.observed.pop("hover")
             assert self.word(ptr + 0x2F8) == 1
             self.observed["versionClick"] = bytes(self.read(self.word(self.word(ptr + 0x2F0)) + 16, 16))
 
@@ -275,10 +282,10 @@ class SettingsFixture:
             # the grid, SVG or the smaller control inside it.
             interact = self.observed.pop("painted")
             assert self.word(self.reg(R8) + 8) == interact
-            assert self.read(interact + 0x390, 1) == b"\x02"
+            assert self.read(interact + self.div_id, 1) == b"\x02"
             star = "starId" in self.observed
             ident = self.observed.pop("starId" if star else "tileId")
-            assert self.label(interact + 0x398) == ident
+            assert self.label(interact + self.div_id + 8) == ident
             assert self.word(interact + 0x2F8) == 1
             listener = self.word(interact + 0x2F0)
             box = self.word(listener)
@@ -291,7 +298,7 @@ class SettingsFixture:
             if ident.startswith(b"cordplus-gear-"):
                 assert self.observed["icon"] == b"icons/Settings.svg"
                 assert self.observed["iconColor"] == 0x969DAAFF
-                hover = self.word(interact + 0x460)
+                hover = self.word(interact + self.hover)
                 assert hover == self.observed.pop("hover") and self.word(hover + 0x158) == 0x858EA338
                 self.gears[ident.removeprefix(b"cordplus-gear-")] = bytes(self.read(box + 16, 16))
             elif star:
@@ -300,7 +307,7 @@ class SettingsFixture:
                     b"icons/Star.svg" if key in self.favorites else b"icons/StarOutline.svg"
                 )
                 assert self.observed["iconColor"] == (0xFF906CFF if key in self.favorites else 0x969DAAFF)
-                hover = self.word(interact + 0x460)
+                hover = self.word(interact + self.hover)
                 assert hover == self.observed.pop("hover") and self.word(hover + 0x150) == 0
                 assert self.word(hover + 0x158) == 0xFF906C38
                 assert self.read(box + 28, 2) == bytes([key not in self.favorites, 0])
@@ -312,7 +319,7 @@ class SettingsFixture:
                 self.tiles.append(self.styles[self.reg(D)])
         if name == "AddSearch":
             self.observed["panel"] = self.styles[self.reg(D)]
-            s = self.reg(R8) + 0x50
+            s = self.reg(R8) + (0x68 if self.newest else 0x50)
             assert bytes(self.read(self.word(s + 8), self.word(s + 16))) == b"Search for a plugin..."
             self.observed["search"] = True
         if name == "SvgAny":
@@ -354,8 +361,8 @@ class SettingsFixture:
             # A fresh Div with one preallocated slot for its first listener.
             interact = 0x60C000 + 0x600 * (len(self.tiles) + len(self.stars) + len(self.gears))
             self.write(self.reg(C), struct.pack("<QQ", 0, interact))
-            self.write(interact + 0x390, b"\xff")
-            self.write(interact + 0x460, bytes(8))
+            self.write(interact + self.div_id, b"\xff")
+            self.write(interact + self.hover, bytes(8))
             self.write(interact + 0x2E8, struct.pack("<QQQ", 1, interact + 0x500, 0))
             self.observed["painted"] = interact
 
@@ -376,13 +383,26 @@ class SettingsFixture:
                 assert self.reg(D) == 0 and self.reg(R8) == 1 and self.reg(R9) == 8
                 assert self.word(self.reg(SP) + 40) == 32
             self.write(self.reg(C), struct.pack("<QQ", 1, 0x60A000 + len(self.captures) * 32))
+        if name == "ModalAny" and self.newest and self.observed.pop("cancelButton", 0):
+            assert self.label(self.reg(D) + 0x150) == b"Uninstall CordPlus?"
+            assert self.read(self.reg(D) + 0x3D4, 1) == b"\0"  # visible header
+            assert self.word(self.reg(D) + 0x28) == self.word(self.reg(D) + 0x40) == 1
+            self.observed["modals"] += 1
         if name == "ModalAny" and self.switches:
             modal = self.reg(D)
             assert self.length(modal, 0x90) == (1, 444)
             assert self.word(modal + 0x28) == self.word(modal + 0x40) == 1
             self.observed["dialogTitle"] = self.label(modal + 0x150)
         if name == "AddButton":
-            self.button(self.reg(R8), 200 if self.switches else 64)
+            if self.newest and self.read(self.symbols["PromptOpen"], 1) == b"\1":
+                if not self.observed.get("cancelButton"):
+                    footer = self.styles[self.reg(D)]
+                    assert self.length(footer, 0x1E8) == (2, 1)
+                    assert self.read(footer + 0x27C, 1) == b"\3"  # flex-end
+                self.button(self.reg(R8), 65 + self.observed.get("cancelButton", 0))
+                self.observed["cancelButton"] = 1
+            else:
+                self.button(self.reg(R8), 200 if self.switches else 64)
             self.observed["button"] = True
         if name == "Occlude" and "starId" not in self.observed:
             s = self.styles[self.reg(D)]
@@ -467,14 +487,14 @@ class SettingsFixture:
             assert (self.reg(C), self.reg(D)) == ((32, 8) if self.modern else (8, 32))
         if name == "SwitchDiv" and "option" in self.observed:
             key, enabled = self.observed.pop("option")
-            box = self.word(self.reg(D) + 0x240)
+            box = self.word(self.reg(D) + self.switch_capture)
             assert box == self.captures[-1]
-            assert self.word(self.word(self.reg(D) + 0x248) + 32) == self.symbols["CheckPlugin"]
+            assert self.word(self.word(self.reg(D) + self.switch_capture + 8) + 32) == self.symbols["CheckPlugin"]
             self.switches[key] = (enabled, bytes(self.read(box + 16, 16)))
         elif name == "SwitchDiv" and "pref" in self.observed:
             index = self.observed.pop("pref")
-            box = self.word(self.reg(D) + 0x240)
-            disabled = self.read(self.reg(D) + 0x251, 1)[0]
+            box = self.word(self.reg(D) + self.switch_capture)
+            disabled = self.read(self.reg(D) + self.switch_capture + 17, 1)[0]
             assert self.label(self.reg(D) + 0xB0)
             assert disabled == (index == 68 and not self.options.get("Share", True))
             assert self.observed["prefOn"] == (
@@ -491,8 +511,8 @@ class SettingsFixture:
             s = self.reg(D) + 0xB0
             assert self.word(s) == 24
             self.observed["SetDetail"] = bytes(self.read(self.word(s + 8), self.word(s + 16)))
-            assert self.word(self.reg(D) + 0x240) == self.captures[-1]
-            vtable = self.word(self.reg(D) + 0x248)
+            assert self.word(self.reg(D) + self.switch_capture) == self.captures[-1]
+            vtable = self.word(self.reg(D) + self.switch_capture + 8)
             self.observed["click"] = self.word(vtable + 32)
 
     def handle_preferences(self, name):
@@ -604,6 +624,8 @@ class SettingsFixture:
         self.put(D, second)
         self.put(R8, third)
         self.put(R9, 123)
+        if self.newest and address == self.symbols["FrameWithPrompt"]:
+            self.put(BX, self.owner)
         try:
             self.engine.emu_start(address, self.finish, count=60000)
         except Exception as error:

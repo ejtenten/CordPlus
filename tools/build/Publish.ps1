@@ -53,6 +53,20 @@ function Publish-Release([hashtable]$Release, [string]$ImageHash, [string]$IconH
     if ($currentHash -notin $Release.CurrentHistory) {
         Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$currentHash $($Release.Label) 2.0.101652"
     }
+    if ((Get-Content -Raw build\101989\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
+        throw 'Missing Phoenix 101989 installed image hash.'
+    }
+    $latestHash = $Matches[1]
+    if ($latestHash -notin $Release.LatestHistory) {
+        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$latestHash $($Release.Label) 2.0.101989"
+    }
+    if ((Get-Content -Raw build\102170\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
+        throw 'Missing Phoenix 102170 installed image hash.'
+    }
+    $stableHash = $Matches[1]
+    if ($stableHash -notin $Release.StableHistory) {
+        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$stableHash $($Release.Label) 2.0.102170"
+    }
     # Publish only the validated build, next to build.ps1.
     $replacing = Test-Path -LiteralPath $installer -PathType Leaf
     if ($replacing) {

@@ -1,0 +1,58 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+internal sealed partial class Phoenix
+{
+    // Uninstall is independent of the launcher's next target. Never feed an
+    // inactive folder back to installation, migration or process startup.
+    string removalHash;
+
+    string InspectForRemoval()
+    {
+        Regular(Root);
+        Regular(Path.GetDirectoryName(Client));
+        Regular(Client);
+        string current = Hash(Client);
+        if (!File.Exists(Original) && !Array.Exists(profiles, p => p.Recognizes(current)))
+            return null; // unmodified or unknown client with no CordPlus backup
+        return VerifyImage(current);
+    }
+
+    internal List<Phoenix> FindInstallations()
+    {
+        var matches = new List<Phoenix>();
+        if (!Directory.Exists(Root)) return matches;
+        Regular(Root);
+        foreach (string dir in Directory.EnumerateDirectories(Root, "phoenix-*"))
+        {
+            string label = Path.GetFileName(dir).Substring("phoenix-".Length);
+            Version number;
+            if (!Version.TryParse(label, out number) || number.ToString() != label) continue;
+            Regular(dir);
+            var item = new Phoenix(Root, profiles, number);
+            if (!File.Exists(item.Client)) continue;
+            string hash = item.InspectForRemoval();
+            if (hash == null || hash == item.Profile.Original) continue;
+            item.removalHash = hash;
+            matches.Add(item);
+        }
+        return matches;
+    }
+
+    // Verify every pair before closing anything. Recheck after closing and
+    // restore only from the same directory, even if the launcher switched.
+    internal void RestoreInstallations(Action<Phoenix> close)
+    {
+        var items = FindInstallations();
+        foreach (var item in items) close(item);
+        foreach (var item in items)
+        {
+            if (item.InspectForRemoval() != item.removalHash || item.Running())
+                throw new PhoenixChangedException(item.ClientVersion);
+            File.Replace(item.Original, item.Client, null);
+            if (Hash(item.Client) != item.Profile.Original)
+                throw new IOException("The installed files failed verification.");
+        }
+    }
+}

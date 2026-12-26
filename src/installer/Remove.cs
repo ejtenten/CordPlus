@@ -38,25 +38,27 @@ internal static class Remove
                         MessageBoxIcon.Question,
                         MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     return 0;
-                if (!client.Installed())
-                    throw new IOException("Could not verify the CordPlus installation.");
-                client.Change(false,
-                    () =>
+                client.RestoreInstallations(
+                    item =>
                     {
-                        client.Close();
-                        closed = true;
+                        if (item.Client == client.Client || item.Running()) closed = true;
+                        item.Close();
                     });
                 restored = true;
-                client.Launch();
-                closed = false;
                 client.CleanRemoval();
-                if (!client.Started())
-                    throw new IOException("Check whether Discord started.");
+                client = client.Refresh();
+                if (closed && client.Client != null && !client.Running())
+                {
+                    client.Launch();
+                    closed = false;
+                    if (!client.Started())
+                        throw new IOException("Check whether Discord started.");
+                }
                 return 0;
             }
             catch (Exception ex)
             {
-                if (closed && !client.Running())
+                if (closed && !restored && !client.Running())
                 {
                     try
                     {

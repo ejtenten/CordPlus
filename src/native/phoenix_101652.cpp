@@ -3,7 +3,11 @@
 #define CP_101652
 #include "plugins.cpp"
 
+#ifdef CP_101989
+static_assert(sizeof(Label) == 0x328 && sizeof(Modal) == 0x3f0);
+#else
 static_assert(sizeof(Label) == 0x328 && sizeof(Modal) == 0x3e0);
+#endif
 
 struct ClickList {
     Word capacity;
@@ -34,7 +38,7 @@ extern "C" void PushClick(void* slot, Rc* item, Word* methods) {
     list->entries[list->count++] = {item, methods};
 }
 
-// TitleBody consumes just the first 0x1e8 bytes of the switch. Move the
+// TitleBody consumes the prefix of the switch. Move the
 // complete control to the caller, preserving the caption and state bits.
 extern "C" void SetTitle(void* out, void* seed, SharedString* title) {
     auto dest = static_cast<Switch*>(out);
@@ -59,7 +63,21 @@ extern "C" void* Grayscale(void* row) {
 }
 
 extern "C" Div* ProfileName(Div* out, Div* row, Any* name, Word id) {
+#ifdef CP_101989
+    // profile-name is a column in this layout. Keep the name and devices
+    // in one horizontal child, leaving the other profile fields alone.
+    if (unsigned states = devices(id, Option::profiles)) {
+        Div seed, line;
+        stack(&seed, false, 0);
+        DivStyle(&seed)[Style::AlignItems] = Style::Center;
+        AddName(&line, &seed, name);
+        addDeviceIcons(&line, states, 20);
+        IntoAny(name, &line);
+    }
+    AddName(out, row, name);
+#else
     AddName(out, row, name);
     addDeviceIcons(out, devices(id, Option::profiles), 20);
+#endif
     return out;
 }

@@ -16,6 +16,8 @@ from installer_source import render_settings
 from native import link
 import phoenix_profile as legacy
 import phoenix_101652 as current
+import phoenix_101989 as latest
+import phoenix_102170 as stable
 from phoenix_profile import (
     CF_COUNT,
     CF_SIZE,
@@ -34,8 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 
 
-def link_settings(folder=BUILD, host_fixups=None, profile=legacy):
-    return link([folder / "settings.obj", folder / "plugins.obj"], profile.UI, profile.SETTINGS, host_fixups)
+def link_settings(folder=BUILD, host_fixups=None, profile=legacy, portable_fixups=None):
+    return link([folder / "settings.obj", folder / "plugins.obj"], profile.UI, profile.SETTINGS, host_fixups, portable_fixups)
 
 
 def ui_changes(image, folder=BUILD, profile=legacy):
@@ -120,9 +122,10 @@ def prepare_image(image, profile=legacy, folder=BUILD):
     with memoryview(image)[:file_size] as result:
         target = hashlib.sha256(result).hexdigest()
     fixups = []
-    link_settings(folder, fixups, profile)
-    name = "Settings" if profile is legacy else "Settings101652"
-    return render_settings(changes, target, file_size, table_position, fixups, profile, name), target
+    portable = [] if profile is latest else None
+    link_settings(folder, fixups, profile, portable)
+    name = "Settings" if profile is legacy else "Settings" + profile.VERSION.split(".")[-1]
+    return render_settings(changes, target, file_size, table_position, fixups, profile, name, portable), target
 
 
 def generate(path, profile=legacy, folder=BUILD):
@@ -150,3 +153,12 @@ if __name__ == "__main__":
     generate(source)
     if len(sys.argv) > 2:
         generate(Path(sys.argv[2]), current, BUILD / "101652")
+    if len(sys.argv) > 3:
+        generate(Path(sys.argv[3]), latest, BUILD / "101989")
+    if len(sys.argv) > 4:
+        # Same ABI, different host bindings. Keep the two generated sources separate.
+        folder = BUILD / "102170"
+        folder.mkdir(exist_ok=True)
+        for obj in ("plugins.obj", "settings.obj"):
+            shutil.copyfile(BUILD / "101989" / obj, folder / obj)
+        generate(Path(sys.argv[4]), stable, folder)

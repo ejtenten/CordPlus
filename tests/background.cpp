@@ -42,7 +42,11 @@ extern "C" void DrawQuads(ID3D11DeviceContext** handle, unsigned vertices, unsig
 #define CHECK(test) if (!(test)) return __LINE__
 
 int wmain(int argc, wchar_t** argv) {
+#ifdef CP_101989
+    CHECK(argc == 3);
+#else
     CHECK(argc == 2);
+#endif
     WindowSize desktop = {1440, 900};
     PanelQuad q = {};
     q.color.a = 1;
@@ -138,10 +142,19 @@ int wmain(int argc, wchar_t** argv) {
                                       D3D11_SDK_VERSION, &device, nullptr, &context)));
     FILE* file = nullptr;
     CHECK(!_wfopen_s(&file, argv[1], L"rb"));
+#ifdef CP_101989
+    // Read the stock GPUI shaders from each real reference, not the legacy fixture.
+    bool stable = argc == 3 && wcscmp(argv[2], L"102170") == 0;
+    Byte vs[10812], ps[10964], layered[14072];
+    CHECK(!fseek(file, stable ? 0x19a20418 : 0x19a1ab08, SEEK_SET) && fread(vs, 1, sizeof(vs), file) == sizeof(vs));
+    CHECK(!fseek(file, stable ? 0x19a2654c : 0x19a20c3c, SEEK_SET) && fread(ps, 1, sizeof(ps), file) == sizeof(ps));
+    CHECK(!fseek(file, stable ? 0x19a22e54 : 0x19a1d544, SEEK_SET) && fread(layered, 1, sizeof(layered), file) == sizeof(layered));
+#else
     Byte vs[10772], ps[10912], layered[13980];
     CHECK(!fseek(file, 0x165bb6e0, SEEK_SET) && fread(vs, 1, sizeof(vs), file) == sizeof(vs));
     CHECK(fread(ps, 1, sizeof(ps), file) == sizeof(ps));
     CHECK(!fseek(file, 0x166162e7, SEEK_SET) && fread(layered, 1, sizeof(layered), file) == sizeof(layered));
+#endif
     fclose(file);
     ComPtr<ID3D11VertexShader> vertex;
     ComPtr<ID3D11PixelShader> pixel, layerPixel;

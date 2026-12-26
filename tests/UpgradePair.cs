@@ -86,8 +86,25 @@ internal static class UpgradePair
             string background = Path.Combine(temp.FullName, "CordPlus", "ImageBackground.cpb");
             File.WriteAllText(background, "saved layout and image bytes");
             Type after = next.GetType("Phoenix", true);
+            // The launcher may have already switched to a stock build
+            // that the previous installer did not support.
+            bool switched = args.Length == 7 && args[4] == "--after-phoenix";
+            if (switched)
+            {
+                original = Path.GetFullPath(args[5]);
+                string folder = "phoenix-" + new Version(args[6]);
+                client = Path.Combine(root, folder, "Discord.exe");
+                Directory.CreateDirectory(Path.GetDirectoryName(client));
+                File.Copy(original, client);
+                var state = Directory.CreateDirectory(Path.Combine(root, "install-state"));
+                File.WriteAllText(Path.Combine(state.FullName, "phoenix.toml"), "next = \"" + args[6] + "\"");
+            }
             object fresh = Instance(after, root);
-            Check((string)Call(after, fresh, "Inspect") == expected, "New installer recognizes prior image");
+            if (switched)
+                Check((string)after.GetField("Client", Methods).GetValue(fresh) == client &&
+                    !(bool)Call(after, fresh, "Installed"), "Selected new stock Phoenix after launcher switch");
+            else
+                Check((string)Call(after, fresh, "Inspect") == expected, "New installer recognizes prior image");
             Call(next.GetType("ReleasePackage"), null, "InstallChecker", fresh, args[1]);
             int closes = 0;
             Call(after, fresh, "Change", true, (Action)(() => ++closes), false);
@@ -104,7 +121,7 @@ internal static class UpgradePair
                 "Preserved preferences and kept only the new local checker");
             // The release build uses the real installer mutex. A separate
             // ProfileMigration test covers the handoff while setup is open.
-            if (args.Length == 5 && args[4] == "--upgrade-only")
+            if (switched || (args.Length == 5 && args[4] == "--upgrade-only"))
             {
                 Call(after, fresh, "Change", false, (Action)(() => {}), false);
                 using (var sha = System.Security.Cryptography.SHA256.Create())

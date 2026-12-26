@@ -42,25 +42,36 @@ SharedEdit ENDP
 EditedBody PROC
     cmp HistoryOn, 0
     je AddTime
+IFDEF CP_101989
+    mov r8, [r13+1F8h]
+ELSE
     mov r8, [r15+1F8h]
+ENDIF
     jmp AppendHistory
 EditedBody ENDP
 
 ; Accept the delete reducer and confirmed deletions from the local user.
 ; The local cache helper is also used for failed sends and our own trash
 ; button. Only retain through it when called by the confirmation handler.
+IFDEF CP_101989
+CacheReturn EQU 2C8h
+ConfirmReturn EQU 3B8h
+ELSE
+CacheReturn EQU 588h
+ConfirmReturn EQU 6F8h
+ENDIF
 CachedDeletion PROC
     cmp Logging, 0
     je EraseCached
     xor r8d, r8d
     lea rax, DeleteCaller
-    cmp [rbp+588h], rax
+    cmp [rbp+CacheReturn], rax
     je RetainMessage
     lea rax, LocalCaller
-    cmp [rbp+588h], rax
+    cmp [rbp+CacheReturn], rax
     jne EraseCached
     lea rax, SelfCaller
-    cmp [rbp+6F8h], rax
+    cmp [rbp+ConfirmReturn], rax
     jne EraseCached
     mov r8b, 1
     jmp RetainMessage
@@ -69,6 +80,11 @@ CachedDeletion ENDP
 ; Inline in the reducer, using its reserved call space. RSI tracks the
 ; event list's length and must follow any refreshes appended for a batch.
 DeletedEvents PROC
+IFDEF CP_101989
+    mov rcx, [rbp+888h]
+    lea rdx, [rbp+840h]
+    mov r8, [rbp+8B0h]
+ELSE
     mov rcx, rdi
 IFDEF CP_101652
     lea rdx, [rbp+8F0h]
@@ -77,14 +93,19 @@ ELSE
     lea rdx, [rbp+8E0h]
     mov r8, [rbp+948h]
 ENDIF
+ENDIF
     call RefreshDeleted
     test al, al
     jnz NotificationsDone
+IFDEF CP_101989
+    mov rax, [rbp+850h]
+ELSE
     mov rsi, [rdi+10h]
 IFDEF CP_101652
     mov rax, [rbp+900h]
 ELSE
     mov rax, [rbp+8F0h]
+ENDIF
 ENDIF
     jmp NotifyDeletes
 DeletedEvents ENDP
@@ -93,11 +114,16 @@ DeletedStyle PROC
     sub rsp, 38h
     mov [rsp+20h], rcx
     mov [rsp+28h], rdx
+IFDEF CP_101989
+    lea rcx, [rdx+8]
+    mov rdx, [rbp+9F8h]
+ELSE
     mov rcx, rdx
 IFDEF CP_101652
     mov rdx, [rbp+1F8h]
 ELSE
     mov rdx, [rbx+1F8h]
+ENDIF
 ENDIF
     call MarkDeleted
     mov rcx, [rsp+20h]
@@ -108,7 +134,11 @@ DeletedStyle ENDP
 
 DeletedText PROC
     movups xmm0, [rsi]
-IFDEF CP_101652
+IFDEF CP_101989
+    movaps [rbp+70h], xmm0
+    mov rcx, [r13+1F8h]
+    lea rdx, [rbp+70h]
+ELSEIFDEF CP_101652
     movaps [rbp-30h], xmm0
     mov rcx, [r15+1F8h]
     lea rdx, [rbp-30h]

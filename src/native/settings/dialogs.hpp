@@ -7,9 +7,6 @@
 #endif
 
 extern "C" {
-    void MakeModal(Modal*, SharedString*);
-    void ModalBody(Modal*, Modal*, Div*);
-    void ModalFooter(Modal*, Modal*, Div*);
     void* SettingsFrame(void*, void*, Any*);
 }
 
@@ -60,12 +57,7 @@ __declspec(noinline) static void pluginDialog(Any* out, Context* ctx) {
     // Match the native confirmation dialog's 444 px width, with a custom
     // body and a single footer action. The Mana modal supplies theme colors.
     length(dialog.body, 0x90, 444, 1);
-    dialog.body[0x3c4] = dialog.body[0x3c9] = dialog.body[0x3d0] = 1;
-#ifdef CP_101652
-    dialog.body[0x3d5] = 0;
-#else
-    dialog.body[0x3d4] = 0;
-#endif
+    configureDialog(dialog);
     Div body, row, footer;
     optionBody(&body, ctx, panel);
     ModalBody(&withBody, &dialog, &body);

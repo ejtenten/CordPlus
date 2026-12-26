@@ -84,7 +84,14 @@ internal sealed partial class Installer
             attempt.Closed = true;
             Dispatcher.Invoke(() => Wait("Verifying files"));
         };
-        phoenix.Change(attempt.Install, close, attempt.Reinstall);
+        if (attempt.Install)
+            phoenix.Change(true, close, attempt.Reinstall);
+        else
+            phoenix.RestoreInstallations(item =>
+            {
+                if (item.Client == phoenix.Client) close();
+                else item.Close();
+            });
     }
 
     async Task Restart(SetupAttempt attempt)

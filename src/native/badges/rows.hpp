@@ -13,7 +13,11 @@ static void* addMemberBadge(void*, Word);
 // ID is a different field. Only a one-to-one DM (type 1) has a single user.
 struct DirectItem {
     Word hasRecipient, recipient;
+#ifdef CP_101989
+    Byte other[0x98 - 16];
+#else
     Byte other[0x88 - 16];
+#endif
     unsigned short channelType;
 };
 

@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-// Two real client images on disk, no running Discord or network required.
+// Four real client images on disk, no running Discord or network required.
 internal static class ProfileMigration
 {
     static void Main(string[] args)
@@ -10,6 +10,9 @@ internal static class ProfileMigration
         string root = Path.Combine(dir, "Discord");
         string a = Path.Combine(root, "phoenix-" + Settings.Version);
         string b = Path.Combine(root, "phoenix-" + Settings101652.Version);
+        string c = Path.Combine(root, "phoenix-" + Settings101989.Version);
+        string d = Path.Combine(root, "phoenix-" + Settings102170.Version);
+        string unknown = Path.Combine(root, "phoenix-2.0.999999");
         Directory.CreateDirectory(a);
         string config = Path.Combine(root, "launcher_settings.toml");
         string launcher = Path.Combine(root, "Discord.exe");
@@ -31,13 +34,36 @@ internal static class ProfileMigration
             if (!next.Installed() || next.Profile.CordPlus != Settings101652.CordPlus || File.ReadAllText(prefs) != text ||
                 Phoenix.Hash(old.Original) != Settings.Original || Phoenix.Hash(next.Original) != Settings101652.Original)
                 throw new Exception("Incorrect migration or backup");
-            next.Change(false, () => {});
+            Directory.CreateDirectory(c);
+            File.Copy(args[2], Path.Combine(c, "Discord.exe"));
+            if (!next.KeepOnNewBuild()) throw new Exception("No transition to 101989");
+            var latest = next.Refresh();
+            if (!latest.Installed() || latest.VerifiedReference != Settings101989.Version ||
+                Phoenix.Hash(latest.Original) != Settings101989.Original || File.ReadAllText(prefs) != text)
+                throw new Exception("Incorrect migration to 101989");
+            Directory.CreateDirectory(d);
+            File.Copy(args[3], Path.Combine(d, "Discord.exe"));
+            if (!latest.KeepOnNewBuild()) throw new Exception("No transition to 102170");
+            var stable = latest.Refresh();
+            if (!stable.Installed() || stable.VerifiedReference != Settings102170.Version ||
+                Phoenix.Hash(stable.Original) != Settings102170.Original || File.ReadAllText(prefs) != text)
+                throw new Exception("Incorrect migration to 102170");
+            Directory.CreateDirectory(unknown);
+            string future = Path.Combine(unknown, "Discord.exe");
+            File.WriteAllText(future, "unknown");
+            int closed = 0;
+            var afterUpdate = latest.Refresh();
+            afterUpdate.RestoreInstallations(item => { ++closed; });
+            if (closed != 4 || Phoenix.Hash(stable.Client) != Settings102170.Original || Phoenix.Hash(old.Client) != Settings.Original ||
+                Phoenix.Hash(latest.Client) != Settings101989.Original || File.ReadAllText(future) != "unknown" ||
+                File.ReadAllText(prefs) != text || afterUpdate.FindInstallations().Count != 0)
+                throw new Exception("Restore across launcher update failed");
             if (Phoenix.Hash(next.Client) != Settings101652.Original) throw new Exception("Restore failed");
-            Console.WriteLine("OK  automatic 101321 to 101652, preferences, independent backups and restore");
+            Console.WriteLine("OK  automatic 101321 to 101652 to 101989 to 102170, preferences, independent backups and restore");
         }
         finally
         {
-            foreach (string folder in new[] {a, b})
+            foreach (string folder in new[] {a, b, c, d, unknown})
             {
                 if (!Directory.Exists(folder)) continue;
                 File.Delete(Path.Combine(folder, "Discord.exe"));

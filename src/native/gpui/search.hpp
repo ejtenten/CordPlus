@@ -34,9 +34,15 @@ struct SearchState {
 };
 
 struct alignas(8) SearchBox {
+#ifdef CP_101989
+    Byte first[0x68];
+    SharedString placeholder, label;
+    Byte rest[0x100 - 0x98];
+#else
     Byte first[0x50];
     SharedString placeholder, label;
     Byte rest[0xf0 - 0x80];
+#endif
 };
 
 extern "C" {

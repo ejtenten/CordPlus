@@ -30,12 +30,14 @@ function New-ReleaseInfo([string]$Root) {
     $label = if ($version.Revision) { $version.ToString() } else { $version.ToString(3) }
     $fileName = 'CordPlus-' + $label.Replace('.', '_') + '.exe'
     # Keep three fields in the release filename and feed for 0.3.9 clients.
-    $display = if ($version.Build -or $version.Revision) { $label } else { $version.ToString(2) }
+    $display = if ($version.Build -or $version.Revision -or $version -ge [version]'0.6.0.0') { $label } else { $version.ToString(2) }
     Set-Content -Encoding Ascii build\version.h @(
         "#define CP_VERSION ""$label"""
         "#define CP_DISPLAY ""$display"""
     )
     $currentHistory = @()
+    $latestHistory = @()
+    $stableHistory = @()
     $seen = @{}
     $history = @(foreach ($line in Get-Content -LiteralPath 'src\releases.txt') {
         if ($line -cnotmatch '^([a-f0-9]{64}) .+$') { throw 'Invalid installed image hash in src\releases.txt.' }
@@ -43,6 +45,8 @@ function New-ReleaseInfo([string]$Root) {
         if ($seen.ContainsKey($hash)) { throw "Duplicate installed image hash in src\releases.txt: $hash" }
         $seen[$hash] = $true
         if ($line.EndsWith(' 2.0.101652')) { $currentHistory += $hash; continue }
+        if ($line.EndsWith(' 2.0.101989')) { $latestHistory += $hash; continue }
+        if ($line.EndsWith(' 2.0.102170')) { $stableHistory += $hash; continue }
         if ($line -match ' \d+\.\d+\.\d{5,}$') { throw "Unknown Phoenix profile in src\releases.txt: $line" }
         $hash
     })
@@ -59,6 +63,14 @@ function New-ReleaseInfo([string]$Root) {
         '    {'
         foreach ($hash in $currentHistory) { '        "' + $hash + '",' }
         '    };'
+        '    internal static readonly string[] LatestHashes ='
+        '    {'
+        foreach ($hash in $latestHistory) { '        "' + $hash + '",' }
+        '    };'
+        '    internal static readonly string[] StableHashes ='
+        '    {'
+        foreach ($hash in $stableHistory) { '        "' + $hash + '",' }
+        '    };'
         '}'
     )
     return @{
@@ -66,6 +78,8 @@ function New-ReleaseInfo([string]$Root) {
         Label = $label
         History = $history
         CurrentHistory = $currentHistory
+        LatestHistory = $latestHistory
+        StableHistory = $stableHistory
         Staged = Join-Path $Root "build\$fileName"
         Installer = Join-Path $Root $fileName
     }
@@ -77,12 +91,13 @@ function Get-CompilationOptions([string]$Compiler) {
     $core = @(
         '/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+'
         'src\phoenix\Phoenix.cs', 'src\phoenix\Phoenix.SupportFiles.cs', 'src\phoenix\Phoenix.Processes.cs'
-        'src\phoenix\PhoenixLayout.cs', 'src\phoenix\Phoenix.Compatibility.cs'
+        'src\phoenix\PhoenixLayout.cs', 'src\phoenix\PhoenixPortable.cs', 'src\phoenix\Phoenix.Compatibility.cs', 'src\phoenix\Phoenix.Removal.cs'
         '/resource:src\phoenix\phoenix.map,CordPlus.PhoenixMap'
         '/resource:src\phoenix\phoenix_101652.map,CordPlus.PhoenixMap101652'
+        '/resource:src\phoenix\phoenix_101989.map,CordPlus.PhoenixMap101989'
         'build\Version.g.cs'
     )
-    $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs')
+    $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs', 'build\101989\Settings.g.cs', 'build\102170\Settings.g.cs')
     $resources = @('/win32manifest:src\app.manifest', '/win32icon:build\CordPlus.ico')
     $updates = @(
         '/resource:build\Uninstall.exe,CordPlus.Remove'
@@ -110,7 +125,7 @@ function Get-CompilationOptions([string]$Compiler) {
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'
         Installer = $resources + $core + $image + $updates + $view
         # UpdateTests supplies its own tiny Settings implementation.
-        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs' + '/define:CORDPLUS_TESTS'
+        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs' + 'build\101989\Settings.g.cs' + 'build\102170\Settings.g.cs' + '/define:CORDPLUS_TESTS'
         FileTests = $core + $image + $updates + '/define:CORDPLUS_TESTS'
     }
 }

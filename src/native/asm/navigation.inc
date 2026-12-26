@@ -9,7 +9,9 @@ Gear ENDP
 ; UserSettings owns the entire settings frame, independently of PageScroller.
 ; Forward the live view context as the fourth argument.
 FrameWithPrompt PROC
-IFDEF CP_101652
+IFDEF CP_101989
+    mov r9, rbx
+ELSEIFDEF CP_101652
     mov r9, [rbp+0CA0h]
 ELSE
     mov r9, [rbp+8D0h]
@@ -27,7 +29,9 @@ IFDEF CP_101652
 ENDIF
     cmp rcx, AfterGames
     jne existing
-IFDEF CP_101652
+IFDEF CP_101989
+    cmp byte ptr [rbp+1418h], 0
+ELSEIFDEF CP_101652
     cmp byte ptr [rbp+14B0h], 0
 ELSE
     cmp byte ptr [rbp+1478h], 0       ; no entry in Discord's search index
@@ -93,7 +97,12 @@ Highlight PROC
     je keep
     mov al, 0ffh                     ; no matching row in this group
 keep:
+IFDEF CP_101989
+    mov sil, al
+    mov dil, [rbp+RowPage]
+ELSE
     mov byte ptr [rbp+SelectedRow], al
+ENDIF
     jmp DrawRow
 Highlight ENDP
 
@@ -130,7 +139,11 @@ IFDEF CP_101652
     je done
     mov si, 22Ah
 done:
+IFDEF CP_101989
+    mov byte ptr [rbp+1D50h], 1
+ELSE
     mov byte ptr [rbp+19B4h], 1
+ENDIF
 ELSE
     mov si, 177h
     mov rax, [rbp+NextRow]
@@ -153,7 +166,9 @@ ELSE
 ENDIF
     push rdx
     RowTag
-IFDEF CP_101652
+IFDEF CP_101989
+    mov byte ptr [rbp+1529h], dl
+ELSEIFDEF CP_101652
     mov byte ptr [rbp+59h], dl
 ELSE
     mov byte ptr [rbp+49h], dl
@@ -166,6 +181,13 @@ Subnav PROC
     cmp qword ptr [rbp+GroupIndex], AfterGames
     jne existing
     ; A leaf never needs the native route's two subnav animation ids.
+IFDEF CP_101989
+    ; Highlight and the click handler are already built. Phoenix now
+    ; expands children for a matching page OR a nonzero animation.
+    ; Clear both in this row's subnav state only, not the current page.
+    mov byte ptr [rbp+1D40h], 0FFh
+    xorps xmm7, xmm7
+ENDIF
     movaps xmm6, xmm7
     jmp DoneSubnav
 existing:
@@ -185,27 +207,37 @@ RowClick PROC
 RowClick ENDP
 
 PageChange PROC
+IFDEF CP_101989
+    mov r15, rdx
+    mov r14, rcx
+ELSE
 IFDEF CP_101652
     mov r14, rdx
 ELSE
     mov r15, rdx
 ENDIF
     mov rbx, rcx
+ENDIF
     cmp byte ptr [rcx+CurrentPage], ViewRoute
     je done
     mov PromptOpen, 0
     mov ShowPlugins, 0
 done:
-    movzx ecx, byte ptr [rbx+CurrentPage]
+    movzx ecx, byte ptr [rcx+CurrentPage]
     xor edx, edx
     cmp ShowPlugins, 0
     setne dl
     call OnPage
+IFDEF CP_101989
+    mov rcx, r14
+    mov rdx, r15
+ELSE
     mov rcx, rbx
 IFDEF CP_101652
     mov rdx, r14
 ELSE
     mov rdx, r15
+ENDIF
 ENDIF
     jmp NotifyPage
 PageChange ENDP
@@ -223,7 +255,9 @@ PageTitle PROC
 PageTitle ENDP
 
 PageBody PROC
-IFDEF CP_101652
+IFDEF CP_101989
+    movzx eax, byte ptr [rbx+CurrentPage]
+ELSEIFDEF CP_101652
     movzx eax, byte ptr [r14+CurrentPage]
 ELSE
     movzx eax, byte ptr [r15+CurrentPage]
@@ -232,7 +266,10 @@ ENDIF
     jne DispatchPage
     cmp ShowPlugins, 0
     je DispatchPage
-IFDEF CP_101652
+IFDEF CP_101989
+    mov rcx, rsi
+    mov rdx, r15
+ELSEIFDEF CP_101652
     mov rcx, rbx
     mov rdx, r12
 ELSE
@@ -241,7 +278,9 @@ ELSE
 ENDIF
     cmp ShowPlugins, 2
     je settings
-IFDEF CP_101652
+IFDEF CP_101989
+    mov r8, [rbp+280h]
+ELSEIFDEF CP_101652
     mov r8, [rbp+290h]
 ELSE
     mov r8, [rbp+670h]              ; this settings window

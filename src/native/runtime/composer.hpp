@@ -32,7 +32,9 @@ extern "C" bool HideTyping(void* client, Word channel) {
 
     ClientRead read;
     ReadClient(&read, client, &ComposerLocation);
-#ifdef CP_101652
+#ifdef CP_101989
+    auto info = FindChannel(read.lock + 0x3b00, &channel);
+#elif defined(CP_101652)
     auto info = FindChannel(read.lock + 0x36a0, &channel);
 #else
     auto info = FindChannel(read.lock + 0x3c60, &channel);

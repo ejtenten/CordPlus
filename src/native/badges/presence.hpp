@@ -126,7 +126,10 @@ __declspec(noinline) static bool startWorker() {
 // status. The native fallback for an unknown status is deliberately skipped.
 struct PanelAccount {
     Word hasId, id;
-#ifdef CP_101652
+#ifdef CP_101989
+    // The byte immediately before the status now holds an independent flag.
+    Byte rest[0x181 - 16], status;
+#elif defined(CP_101652)
     Byte rest[0x180 - 16], status;
 #else
     Byte rest[0x148 - 16], status;

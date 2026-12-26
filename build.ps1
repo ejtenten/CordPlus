@@ -1,6 +1,8 @@
 param(
     [string]$Phoenix,
     [string]$Phoenix101652,
+    [string]$Phoenix101989,
+    [string]$Phoenix102170,
     [switch]$Test
 )
 $ErrorActionPreference = 'Stop'
@@ -27,7 +29,9 @@ try {
     $options = Get-CompilationOptions -Compiler $tools.Compiler
 
     $Phoenix101652 = Get-CurrentReference $Phoenix101652
-    Invoke-NativeBuild -Tools $tools -Phoenix $Phoenix -Phoenix101652 $Phoenix101652
+    $Phoenix101989 = Get-CurrentReference $Phoenix101989 101989
+    $Phoenix102170 = Get-CurrentReference $Phoenix102170 102170
+    Invoke-NativeBuild -Tools $tools -Phoenix $Phoenix -Phoenix101652 $Phoenix101652 -Phoenix101989 $Phoenix101989 -Phoenix102170 $Phoenix102170
     $imageHash = Get-InstalledImageHash
     & .\tools\icon.ps1
     $iconHash = (Get-FileHash -LiteralPath 'build\CordPlus.ico').Hash
@@ -40,7 +44,9 @@ try {
         if ($LASTEXITCODE) { throw 'Phoenix layout verification failed.' }
         & $tools.Python tools\phoenix_map.py --current $Phoenix101652
         if ($LASTEXITCODE) { throw 'Phoenix 101652 layout verification failed.' }
-        Invoke-BuildTests -Tools $tools -Options $options -Staged $release.Staged -Phoenix $Phoenix -Phoenix101652 $Phoenix101652
+        & $tools.Python tools\phoenix_map.py --latest $Phoenix101989
+        if ($LASTEXITCODE) { throw 'Phoenix 101989 layout verification failed.' }
+        Invoke-BuildTests -Tools $tools -Options $options -Staged $release.Staged -Phoenix $Phoenix -Phoenix101652 $Phoenix101652 -Phoenix101989 $Phoenix101989 -Phoenix102170 $Phoenix102170
     }
     Publish-Release -Release $release -ImageHash $imageHash -IconHash $iconHash
 }

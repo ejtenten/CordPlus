@@ -65,7 +65,11 @@ static void openBadgeSettings(void* window, void* app) {
     Word action[14] = {0, 8, 0, ~Word(1), 0, 0, 255, 0, 0, 0, 0, 0, route, Badges.handler};
     PromptOpen = 0;
     ShowPlugins = 2;
+#ifdef CP_101989
+    static_cast<Byte*>(app)[0x5f8] = 0;
+#else
     static_cast<Byte*>(app)[0x5f0] = 0; // stop propagation to the enclosing row
+#endif
     DeferSettings(&workspace, window, app, action);
     ReleaseField(&workspace);
 }
@@ -222,7 +226,9 @@ __declspec(noinline) static void* addMemberBadge(void* row, Word id) {
     Any child;
     IntoAny(&child, &mark);
     constexpr char key[] = "cordplus-member";
-#ifdef CP_101652
+#ifdef CP_101989
+    alignas(8) Byte host[0x168];
+#elif defined(CP_101652)
     alignas(8) Byte host[0x160];
 #else
     alignas(8) Byte host[0x148];

@@ -16,9 +16,20 @@ struct BackgroundFrame {
 };
 static_assert(sizeof(BackgroundFrame) == 24 + 4 * 3840 * 2160);
 
-// Phoenix 2.0.101321. Use the same full-scene invalidation as Phoenix after
+// Use the same full-scene invalidation as Phoenix after
 // a surface change. The original drawing code owns all of these fields.
 struct BackgroundRenderer {
+#ifdef CP_101989
+    // 101989 / 102170 moved damage, batch flags, the swap chain and size
+    // independently. Dimensions are only 4-byte aligned in this layout.
+    Byte prefix[0x988], damage[0xab6 - 0x988];
+    Byte redraw, beforeMode[0x1430 - 0xab7];
+    Byte unmerged, beforeWindow[0x1548 - 0x1431];
+    Word window, device;
+    Byte beforeContext[0x10];
+    ID3D11DeviceContext* context;
+    Byte beforeSize[0x160c - 0x1570];
+#else
     Byte prefix[0x9c0], damage[0xaee - 0x9c0];
     Byte redraw, beforeMode[0x1428 - 0xaef];
     Byte unmerged, beforeWindow[0x1540 - 0x1429];
@@ -26,10 +37,19 @@ struct BackgroundRenderer {
     Byte beforeContext[0x10];
     ID3D11DeviceContext* context;
     Byte beforeSize[0x15b0 - 0x1568];
+#endif
     WindowSize size;
 };
+#ifdef CP_101989
+static_assert(offsetof(BackgroundRenderer, redraw) == 0xab6);
+static_assert(offsetof(BackgroundRenderer, unmerged) == 0x1430);
+static_assert(offsetof(BackgroundRenderer, window) == 0x1548);
+static_assert(offsetof(BackgroundRenderer, context) == 0x1568);
+static_assert(offsetof(BackgroundRenderer, size) == 0x160c);
+#else
 static_assert(offsetof(BackgroundRenderer, context) == 0x1560);
 static_assert(offsetof(BackgroundRenderer, size) == 0x15b0);
+#endif
 
 struct BackgroundState {
     BackgroundFrame* frame;

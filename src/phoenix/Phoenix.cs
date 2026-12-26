@@ -56,7 +56,7 @@ internal sealed partial class Phoenix
     }
     internal static string Display(Version v)
     {
-        return v.Build == 0 && v.Revision == 0 ? v.ToString(2) : Label(v);
+        return v.Build == 0 && v.Revision == 0 && v < new Version(0, 6, 0, 0) ? v.ToString(2) : Label(v);
     }
 
     internal readonly string Root, Client, Launcher, Original, Data, Removal;
@@ -66,7 +66,11 @@ internal sealed partial class Phoenix
     static readonly PhoenixProfile[] Bundled = {
         new PhoenixProfile(Settings.Original, Settings.CordPlus, Settings.WriteUI, Releases),
         new PhoenixProfile(Settings101652.Original, Settings101652.CordPlus, Settings101652.WriteUI,
-            ReleaseHistory.CurrentHashes)
+            ReleaseHistory.CurrentHashes),
+        new PhoenixProfile(Settings101989.Original, Settings101989.CordPlus, Settings101989.WriteUI,
+            ReleaseHistory.LatestHashes),
+        new PhoenixProfile(Settings102170.Original, Settings102170.CordPlus, Settings102170.WriteUI,
+            ReleaseHistory.StableHashes)
     };
     readonly PhoenixProfile[] profiles;
     PhoenixProfile verified;
@@ -80,6 +84,8 @@ internal sealed partial class Phoenix
         {
             if (!installed) return null;
             if (verified.Original == Settings.Original) return Settings.Version;
+            if (verified.Original == Settings102170.Original) return Settings102170.Version;
+            if (verified.Original == Settings101989.Original) return Settings101989.Version;
             if (verified.Original == Settings101652.Original) return Settings101652.Version;
             return null;
         }
@@ -100,13 +106,15 @@ internal sealed partial class Phoenix
 
     internal Phoenix(string root) : this(root, Bundled) {}
 
-    internal Phoenix(string root, PhoenixProfile[] supported)
+    internal Phoenix(string root, PhoenixProfile[] supported) : this(root, supported, null) {}
+
+    Phoenix(string root, PhoenixProfile[] supported, Version removalVersion)
     {
         profiles = supported;
         Root = Path.GetFullPath(root);
         Launcher = Path.Combine(Root, "Discord.exe");
         // Report access errors inside Inspect, where setup can display them.
-        try { ClientVersion = LatestVersion(); }
+        try { ClientVersion = removalVersion ?? LatestVersion(); }
         catch (IOException) {}
         catch (UnauthorizedAccessException) {}
         if (ClientVersion != null)
@@ -221,6 +229,11 @@ internal sealed partial class Phoenix
         CheckVersion();
         string current = Hash(Client);
         CheckVersion();
+        return VerifyImage(current);
+    }
+
+    string VerifyImage(string current)
+    {
         var profile = Array.Find(profiles, p => p.Recognizes(current));
         if (profile == null && verified != null && verified.Recognizes(current)) profile = verified;
         if (profile == null && profiles == Bundled) profile = ResolveProfile(current);

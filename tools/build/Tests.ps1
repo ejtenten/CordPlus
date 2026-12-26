@@ -12,7 +12,7 @@ function Invoke-ManagedTests([string]$Compiler, [hashtable]$Options, [string]$St
     if ($LASTEXITCODE) { throw 'Installer tests failed.' }
 }
 
-function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
+function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101989, [string]$Phoenix102170) {
     $includes = $Tools.Includes
     $libraries = $Tools.Libraries
     & $Tools.Cpp /nologo /std:c++17 /W4 /WX /O2 /Ibuild @includes /Fobuild\background.obj /Febuild\background-test.exe tests\background.cpp /link @libraries d3d11.lib
@@ -20,6 +20,14 @@ function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
     & .\build\background-test.exe $Phoenix
     if ($LASTEXITCODE) { throw "Background rendering failed at line $LASTEXITCODE." }
     Write-Output 'OK  D3D11 WARP, stacked gradients, native banners, tiles, wallpaper behind settings and popups, state restoration'
+
+    & $Tools.Cpp /nologo /std:c++17 /W4 /WX /O2 /DCP_101989 /Ibuild @includes /Fobuild\background-modern.obj /Febuild\background-modern.exe tests\background.cpp /link @libraries d3d11.lib
+    if ($LASTEXITCODE) { throw 'Modern background test compilation failed.' }
+    & .\build\background-modern.exe $Phoenix101989 101989
+    if ($LASTEXITCODE) { throw "101989 WARP test failed at line $LASTEXITCODE." }
+    & .\build\background-modern.exe $Phoenix102170 102170
+    if ($LASTEXITCODE) { throw "102170 WARP test failed at line $LASTEXITCODE." }
+    Write-Output 'OK  D3D11 WARP with 101989 and 102170 shaders and renderer offsets'
 
     New-Item -ItemType Directory -Force build\fixture | Out-Null
     & $Tools.Python tools\catalog.py tests\fixture build\fixture\catalog.inc
@@ -40,17 +48,21 @@ function Invoke-PluginTests([hashtable]$Tools, [string]$Phoenix) {
     if ($LASTEXITCODE) { throw 'Catalog tests failed.' }
 }
 
-function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Staged, [string]$Phoenix, [string]$Phoenix101652) {
+function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Staged, [string]$Phoenix, [string]$Phoenix101652, [string]$Phoenix101989, [string]$Phoenix102170) {
     Invoke-ManagedTests -Compiler $Tools.Compiler -Options $Options -Staged $Staged
-    Invoke-PluginTests -Tools $Tools -Phoenix $Phoenix
+    Invoke-PluginTests -Tools $Tools -Phoenix $Phoenix -Phoenix101989 $Phoenix101989 -Phoenix102170 $Phoenix102170
 
     $files = $Options.FileTests
     & $Tools.Compiler /target:exe /out:build\FileTests.exe @files tests\FileTests.cs
     if ($LASTEXITCODE) { throw 'Test compilation failed.' }
-    & .\build\FileTests.exe $Phoenix $Tools.Python (Get-CurrentReference $Phoenix101652)
+    & .\build\FileTests.exe $Phoenix $Tools.Python (Get-CurrentReference $Phoenix101652) $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Tests failed.' }
     & $Tools.Compiler /target:exe /out:build\ProfileMigration.exe @files tests\ProfileMigration.cs
     if ($LASTEXITCODE) { throw 'Migration test compilation failed.' }
-    & .\build\ProfileMigration.exe $Phoenix (Get-CurrentReference $Phoenix101652)
+    & .\build\ProfileMigration.exe $Phoenix (Get-CurrentReference $Phoenix101652) $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Profile migration failed.' }
+    & $Tools.Python tests\latest_test.py $Phoenix101989
+    if ($LASTEXITCODE) { throw 'Phoenix 101989 native tests failed.' }
+    & $Tools.Python tests\latest_test.py $Phoenix102170 --102170
+    if ($LASTEXITCODE) { throw 'Phoenix 102170 native tests failed.' }
 }

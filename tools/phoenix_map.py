@@ -30,6 +30,23 @@ def points(modern=False):
         for rva, raw, name in current.WIDGETS:
             yield "site", name, rva, bytes.fromhex(raw)
         yield "count", "CategoryCount", current.CATEGORY_COUNT, b"\x05"
+        if current.VERSION == "2.0.101989":
+            # Renderer fields changed independently in 101989. Bind the
+            # actual consumers, including the 160-byte quad stride.
+            for name, address in (
+                ("AccountStatus", 0x12B550FC),
+                ("ProfileModel", 0x115D37E), ("ProfileNameHost", 0x1160017),
+                ("ProfileUser", 0x115E26A), ("CompactRow", 0x7E6DECB),
+                ("CompactMessage", 0x7E6E6A4), ("RowAuthor", 0x7F87DD1),
+                ("PopupMessage", 0x61BB54D),
+                ("DirectRecipient", 0x15ADD2F), ("HeaderRow", 0x7F7CB2D),
+                ("HeaderMessage", 0x7F7C9E2), ("HeaderColor", 0x7F7ED1E),
+                ("ChatFrame", 0x5F0BB40), ("AlternateFrame", 0x5F0DBE0),
+                ("PanelArray", 0x119E6FB3), ("PanelStride", 0x119E7028),
+                ("WindowSize", 0x119EC320), ("Damage", 0x119ECA22),
+                ("Unmerged", 0x119EDD35), ("Context", 0x119E073F),
+            ):
+                yield "host", name, address, None
         for name, rva in current.SETTINGS.items():
             if rva < current.TEXT_END + BIAS:
                 yield "host", name, rva, None
@@ -78,9 +95,29 @@ def record(image, kind, name, rva, original, modern=False):
         left, right = 512, 512
     if modern and name == "MenuItemId":
         left, right = 1024, 1024
+    if modern and current.VERSION == "2.0.101989":
+        if name in {"RowHost", "ChatWorkspace"}:
+            left, right = 2048, 2048
+        if name in {"HeaderCaller", "CompactHeaderCaller"}:
+            left = 144
+        if name == "FrameWithPrompt":
+            right = 512
+        if name in {"ModalFooter", "AddName"}:
+            left, right = 512, 512
+        if name == "SettingsListener":
+            left, right = 4096, 4096
     if kind == "count":
         # This one point denotes the immediate, not the instruction start.
         left, right = 16, 16
+    portable = modern and current.VERSION == "2.0.101989"
+    if portable and kind != "count":
+        # Include whole operands at the edges. Partial displacements made a
+        # simple move to another section look like an instruction change.
+        for ins in instructions(image, rva, left, right):
+            if ins.address < pos - left < ins.address + ins.size:
+                left = pos - ins.address
+            if ins.address < pos + right < ins.address + ins.size:
+                right = ins.address + ins.size - pos
     start = pos - left
     data = bytearray(image[start : pos + right])
     mask = bytearray(len(data))
@@ -89,7 +126,11 @@ def record(image, kind, name, rva, original, modern=False):
         for ins in instructions(image, rva, left, right):
             if ins.group(CS_GRP_BRANCH_RELATIVE) and ins.imm_size == 4:
                 offset = ins.imm_offset
-            elif ins.disp_size == 4 and any(
+            elif portable and name == "memcpy" and ins.address == pos + 32:
+                # The resolver verifies all 16 entries relative to memcpy.
+                assert ins.bytes[:4] == bytes.fromhex("478b8c82")
+                offset = 4
+            elif (ins.disp_size == 4 or (portable and ins.disp_offset and ins.disp_offset + 4 <= ins.size)) and any(
                 op.type == CS_OP_MEM and op.mem.base == X86_REG_RIP for op in ins.operands
             ):
                 offset = ins.disp_offset
@@ -124,7 +165,15 @@ def describe(image, modern=False):
     # The current writer needs the original import slots, category descriptors,
     # table and data layout. Never infer them from matches in the code section.
     start, end = (current.TEXT_END, current.DATA_END) if modern else (TEXT_END, 0x1C7E1E00)
-    yield "data " + hashlib.sha256(memoryview(image)[start:end]).hexdigest()
+    digest = hashlib.sha256()
+    if modern and current.VERSION == "2.0.101989":
+        # Same build metadata as PhoenixLayout.SameData, in file coordinates.
+        for offset, size in ((0x1ADF465C, 4), (0x1ADF4678, 4), (0x1ADF4694, 8)):
+            digest.update(memoryview(image)[start:offset])
+            digest.update(bytes(size))
+            start = offset + size
+    digest.update(memoryview(image)[start:end])
+    yield "data " + digest.hexdigest()
     for point in points(modern):
         yield record(image, *point, modern=modern)
 
@@ -133,12 +182,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("--write", action="store_true")
-    parser.add_argument("--current", action="store_true")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--current", action="store_true")
+    profiles.add_argument("--latest", action="store_true")
     args = parser.parse_args()
-    if args.current:
+    if args.latest:
+        import phoenix_101989 as current
+        MAP = MAP.with_name("phoenix_101989.map")
+    elif args.current:
         MAP = MAP.with_name("phoenix_101652.map")
     with args.reference.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as image:
-        result = "\n".join(describe(image, args.current)) + "\n"
+        result = "\n".join(describe(image, args.current or args.latest)) + "\n"
     if args.write:
         MAP.write_text(result, encoding="ascii", newline="\n")
     elif result != MAP.read_text(encoding="ascii"):

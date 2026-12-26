@@ -9,11 +9,11 @@ from unicorn.x86_const import (
     UC_X86_REG_RDI as DI, UC_X86_REG_RSI as SI,
     UC_X86_REG_R12 as R12, UC_X86_REG_R13 as R13, UC_X86_REG_R15 as R15,
 )
-from build_settings import current, legacy
+from build_settings import current, legacy, latest
 
 
-def verify_history(image, modern):
-    profile = current if modern else legacy
+def verify_history(image, modern, newest=False):
+    profile = newest if newest else current if modern else legacy
     vm = Uc(UC_ARCH_X86, UC_MODE_64)
     read, write, reg, put = vm.mem_read, vm.mem_write, vm.reg_read, vm.reg_write
     base = 0x140000000
@@ -26,14 +26,20 @@ def verify_history(image, modern):
                             (0xC6EFE00, 0xC74D1E9, 0x6BAACA8))
     unique, shared = (0xDBBCD33, 0xDBBE561) if modern else (0xC6EF893, 0xC6F10C1)
     guard, alloc = (0x1300, 0x75653B0) if modern else (0x1320, 0x63E4100)
+    if newest:
+        # Updated messages from both reducers pass through the same clone.
+        sites = {name: rva for rva, _, name in profile.WIDGETS}
+        cached = inline = sites["CachedEdit"]
+        body, unique, shared = sites["EditedBody"], sites["ReplaceEdit"], sites["SharedEdit"]
+        guard, alloc = profile.SETTINGS["AllocStart"], profile.SETTINGS["AllocBytes"]
     services = {sym[key]: key for key in (
         "memcpy", "DivNew", "Flex", "DivStyle", "Color", "AddLabel",
         "IntoAny", "RowHost", "AddHost", "AddTime", "__security_check_cookie",
     )}
     services.update({base + guard: "guard", base + alloc: "alloc", 0x100100: "kernel",
                      0x100200: "resolve", 0x100300: "local"})
-    services[base + (0x4081C87 if modern else 0x83ED054)] = "allocate_arc"
-    services[base + (0x6DB80 if modern else 0x17F6D0)] = "drop_string"
+    services[base + (0xF798F83 if profile.VERSION == "2.0.102170" else 0xF786183 if newest else 0x4081C87 if modern else 0x83ED054)] = "allocate_arc"
+    services[base + (0x1E5B60 if newest else 0x6DB80 if modern else 0x17F6D0)] = "drop_string"
     message, arc, update, frame = 0x120010, 0x121000, 0x122000, 0x110000
     parent, content = 0x123000, 0x124000
     seen = []
@@ -117,7 +123,7 @@ def verify_history(image, modern):
 
     msg = 1450064588400154673
     # Match the optional timestamp the chat formatter decodes with btc ..., 63.
-    decode = 0x718FA71 if modern else 0x6D6D768
+    decode = 0x7F87861 if newest else 0x718FA71 if modern else 0x6D6D768
     assert image[decode - 0xC00:decode - 0xC00 + 5] == bytes.fromhex(
         "480fbaf93f" if modern else "480fbaf83f")
     # Phoenix stores tagged Unix microseconds, including sub-millisecond
@@ -140,6 +146,8 @@ def verify_history(image, modern):
         # release its old Arc and install the new one and its timestamp.
         if site == cached:
             start, end = (0xDBBD250, 0xDBBD332) if modern else (0xC6EFDB0, 0xC6EFE92)
+            if newest:
+                start, end = cached - 0x50, cached + 0x92
             source = update + 0xB0
             put(C, message)
             put(D, update)
@@ -186,7 +194,7 @@ def verify_history(image, modern):
     def render(*lines, key=msg):
         seen.clear()
         write(message + 0x1E8, pack("<Q", key))
-        put(R15, message - 16)
+        put(R13 if newest else R15, message - 16)
         put(C, parent)
         put(D, content)
         run(body)

@@ -26,7 +26,11 @@ struct PanelQuad {
 static_assert(sizeof(PanelQuad) == 160);
 
 struct BackgroundSceneView {
+#ifdef CP_101989
+    Byte prefix[0x6b0]; // 160-byte panel records. 0x6c8 now holds a different primitive.
+#else
     Byte prefix[0x6c8];
+#endif
     const PanelQuad* quads;
     Word count;
 };

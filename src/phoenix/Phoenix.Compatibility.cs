@@ -30,7 +30,8 @@ internal sealed partial class Phoenix
 
     static void WriteResolved(FileStream file, PhoenixLayout layout)
     {
-        if (layout.Modern) Settings101652.WriteMapped(file, layout);
+        if (layout.Latest) Settings101989.WriteMapped(file, layout);
+        else if (layout.Modern) Settings101652.WriteMapped(file, layout);
         else Settings.WriteMapped(file, layout);
     }
 

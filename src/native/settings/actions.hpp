@@ -23,13 +23,21 @@ struct Rc {
 struct alignas(8) Switch {
     Byte body[0xb0];
     SharedString detail;
+#ifdef CP_101989
+    Byte remaining[0x248 - 0xb0 - sizeof(SharedString)];
+#else
     Byte remaining[0x240 - 0xb0 - sizeof(SharedString)];
+#endif
     Rc* capture;
     Word* methods;
     Byte flags[8];
 };
 
+#ifdef CP_101989
+static_assert(sizeof(Switch) == 0x260 && sizeof(Rc) == 32);
+#else
 static_assert(sizeof(Switch) == 0x258 && sizeof(Rc) == 32);
+#endif
 
 enum Action : unsigned {
     uninstall = 64,

@@ -173,7 +173,9 @@ extern "C" void* AppendHistory(void* parent, void* body, Word id) {
         Any child;
         IntoAny(&child, &column);
         constexpr char key[] = "cordplus-edits";
-#ifdef CP_101652
+#ifdef CP_101989
+        alignas(8) Byte host[0x168];
+#elif defined(CP_101652)
         alignas(8) Byte host[0x160];
 #else
         alignas(8) Byte host[0x148];

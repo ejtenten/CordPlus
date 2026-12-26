@@ -315,10 +315,13 @@ def verify_probe(vm):
     print("OK  native switch, metadata, callback, preferences, redraw")
 
 
-def verify_glyphs(image, modern):
+def verify_glyphs(image, modern, newest=False):
     # Compare the host icon resources, including the original confirmation
     # symbols. GPUI resolves these using its 80-byte descriptor table.
     table, bias = (0x168C5FE8, 0x1A00) if modern else (0x15CFD0B8, 0xC00)
+
+    if newest:
+        table, bias = (0x18034760, 0xC00) if newest.VERSION == "2.0.102170" else (0x1802FEE0, 0x1400)
 
     def pointer(offset):
         return struct.unpack_from("<Q", image, offset)[0] - 0x140000000 - bias
@@ -338,10 +341,10 @@ def verify_glyphs(image, modern):
     print("OK  0.5.7 native icon identities for navigation, devices, trash and confirmation")
 
 
-def verify_switch(image, release=False, modern=False):
-    vm = SettingsFixture(image, release, modern)
+def verify_switch(image, release=False, modern=False, newest=False):
+    vm = SettingsFixture(image, release, modern, newest)
     if release:
-        verify_glyphs(image, modern)
+        verify_glyphs(image, modern, newest)
         verify_sidebar(vm)
     verify_startup(vm)
     if release:

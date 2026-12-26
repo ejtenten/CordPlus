@@ -17,7 +17,9 @@ struct MessageSlot {
 };
 
 struct Timeline {
-#ifdef CP_101652
+#ifdef CP_101989
+    Byte prefix[0x198];
+#elif defined(CP_101652)
     Byte prefix[0x188];
 #else
     Byte prefix[0x178];
@@ -124,7 +126,11 @@ extern "C" bool RefreshDeleted(EventList* events, IdList* ids, Word channel) {
         *mark = id;
         if (events->count == events->capacity) GrowEvents(events);
         auto& event = events->data[events->count++];
+#ifdef CP_101989
+        event.kind = 0x1c;
+#else
         event.kind = 0x1b;
+#endif
         event.channel = channel;
         event.id = id;
     }
@@ -153,13 +159,20 @@ struct MessageBar {
     Word quickCapacity, quickItems, quickCount;
     Word extraCapacity, extraItems, extraCount;
     Byte buttons[4], trash, more, padding[2];
+#ifdef CP_101989
+    Byte detail[0x20];
+#endif
     Word id;
     float position;
     Byte shortcuts[6], active, visible, alternate, reserved[0x14];
     Byte extraAction, options[7], publish, mode;
 };
 
+#ifdef CP_101989
+static_assert(sizeof(MessageBar) == 0x90);
+#else
 static_assert(sizeof(MessageBar) == 0x70);
+#endif
 
 struct ChannelPane {
     unsigned kind, padding;
@@ -180,7 +193,12 @@ extern "C" {
     void NativeCommand(MessageContext*, Byte command, Word id, Byte shift);
     void* AcquireClient(MessageContext*);
     void ReleaseClient(void**);
+#ifdef CP_101989
+    extern const Byte LocalLocation;
+    void RemoveLocal(void** client, Word* action, Word count, Word* channel, Word* id, const Byte* location);
+#else
     void RemoveLocal(void** client, Word channel, Word id);
+#endif
 }
 
 extern "C" void* FilterMedia(void* row, Word id, bool hovered) {
@@ -209,8 +227,13 @@ extern "C" void* MessageActions(const MessageBar* bar, void* palette, Byte mode)
     return NativeActions(&local, palette, mode);
 }
 
+#ifdef CP_101989
+extern "C" bool LocalTrashTitle(SharedString* out, Word id) {
+    if (!IsDeleted(id)) return false;
+#else
 extern "C" bool LocalTrashTitle(SharedString* out, const MessageBar* bar) {
     if (!IsDeleted(bar->id)) return false;
+#endif
     *out = literal("Remove from cache");
     return true;
 }
@@ -221,7 +244,13 @@ static void removeLogEntry(MessageContext* context, Word id) {
     // the marker and must never reach the normal Discord delete command.
     Word channel = context->pane->channel;
     void* client = AcquireClient(context);
+#ifdef CP_101989
+    // Only the local cache reducer, never the outer confirmation handler.
+    Word action[] = {1, channel, 0, 11};
+    RemoveLocal(&client, action, 1, &channel, &id, &LocalLocation);
+#else
     RemoveLocal(&client, channel, id);
+#endif
     ReleaseClient(&client);
 }
 
@@ -236,7 +265,9 @@ extern "C" void MessageClick(Byte action, MessageContext* context, Word id) {
 constexpr Word logAction = 1ull << 63;
 
 struct alignas(8) MenuItem {
-#ifdef CP_101652
+#ifdef CP_101989
+    Byte data[0x220];
+#elif defined(CP_101652)
     Byte data[0x218];
 #else
     Byte data[0x210];
