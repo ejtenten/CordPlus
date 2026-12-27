@@ -22,6 +22,11 @@ struct BadgeView {
 };
 
 static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56);
+// Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
+enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
+static bool canOpenDownload(UpdateState state) {
+    return state == UpdateState::Available || state == UpdateState::CompatibilityUnknown;
+}
 using Tick = Word (*)();
 using Hash = int (*)(void*, void*, unsigned, void*, unsigned, void*, unsigned);
 
@@ -118,7 +123,7 @@ __declspec(noinline) static bool startWorker() {
     appendPid(args, pid);
     Badges.lastTry = Badges.tick();
     Badges.worker = startHelper(L"\\CordPlus\\Update-" CP_TEXT(CP_VERSION) L".exe", args);
-    if (!Badges.worker) Badges.view->version = 3;
+    if (!Badges.worker) Badges.view->version = static_cast<Word>(UpdateState::Unavailable);
     return Badges.worker != nullptr;
 }
 

@@ -123,9 +123,18 @@ def prepare_image(image, profile=legacy, folder=BUILD):
         target = hashlib.sha256(result).hexdigest()
     fixups = []
     portable = [] if profile is latest else None
-    link_settings(folder, fixups, profile, portable)
+    _, symbols = link_settings(folder, fixups, profile, portable)
+    availability = None
+    if portable is not None:
+        from catalog import catalog
+        ids = [item["id"] for item in catalog(ROOT / "plugins") if item["id"] in profile.PLUGINS]
+        offset = symbols["UnavailablePlugin"] - profile.UI
+        if not 0 <= offset < len(changes[END_OF_SECTIONS]) or changes[END_OF_SECTIONS][offset] != 0:
+            raise ValueError("Invalid default plugin availability")
+        availability = offset, ids
     name = "Settings" if profile is legacy else "Settings" + profile.VERSION.split(".")[-1]
-    return render_settings(changes, target, file_size, table_position, fixups, profile, name, portable), target
+    return render_settings(changes, target, file_size, table_position, fixups, profile, name,
+                           portable, availability), target
 
 
 def generate(path, profile=legacy, folder=BUILD):

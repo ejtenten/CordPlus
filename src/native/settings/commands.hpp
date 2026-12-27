@@ -81,7 +81,7 @@ extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
         if (ShowPlugins != 2 || PromptOpen || item->change.handled) return;
         item->change.handled = true;
         if (item->index == download) {
-            if (!Badges.view || Badges.view->version != 2) return;
+            if (!Badges.view || !canOpenDownload(static_cast<UpdateState>(Badges.view->version))) return;
             wchar_t args[] = L"Update-" CP_TEXT(CP_VERSION) L".exe --download";
             auto process = startHelper(L"\\CordPlus\\Update-" CP_TEXT(CP_VERSION) L".exe", args);
             if (process) CloseObject(process);

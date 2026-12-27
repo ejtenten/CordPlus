@@ -17,20 +17,13 @@ try {
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $tools = Get-BuildTools
     New-Item -ItemType Directory -Force build | Out-Null
-    if (!$Phoenix) {
-        $Phoenix = "$env:LOCALAPPDATA\Discord\phoenix-2.0.101321\Discord.exe"
-        $cache = Join-Path $PSScriptRoot '.work\phoenix-2.0.101321.original'
-        if (Test-Path -LiteralPath $cache) { $Phoenix = $cache }
-    }
-    if (Test-Path -LiteralPath "$Phoenix.cordplus-original") {
-        $Phoenix = "$Phoenix.cordplus-original"
-    }
+    $Phoenix = Get-CurrentReference $Phoenix 101321
+    $Phoenix101652 = Get-CurrentReference $Phoenix101652 101652
+    $Phoenix101989 = Get-CurrentReference $Phoenix101989 101989
+    $Phoenix102170 = Get-CurrentReference $Phoenix102170 102170
     $release = New-ReleaseInfo -Root $PSScriptRoot
     $options = Get-CompilationOptions -Compiler $tools.Compiler
 
-    $Phoenix101652 = Get-CurrentReference $Phoenix101652
-    $Phoenix101989 = Get-CurrentReference $Phoenix101989 101989
-    $Phoenix102170 = Get-CurrentReference $Phoenix102170 102170
     Invoke-NativeBuild -Tools $tools -Phoenix $Phoenix -Phoenix101652 $Phoenix101652 -Phoenix101989 $Phoenix101989 -Phoenix102170 $Phoenix102170
     $imageHash = Get-InstalledImageHash
     & .\tools\icon.ps1

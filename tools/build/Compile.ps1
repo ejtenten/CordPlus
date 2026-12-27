@@ -27,7 +27,6 @@ function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
 }
 
 function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101652, [string]$Phoenix101989, [string]$Phoenix102170) {
-    $current = Get-CurrentReference $Phoenix101652
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
     Invoke-PluginCompiler -Tools $Tools
@@ -46,7 +45,7 @@ function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoeni
     if ($LASTEXITCODE) { throw 'Phoenix 101989 compilation failed.' }
     & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101989\settings.obj src\native\phoenix_101989.asm
     if ($LASTEXITCODE) { throw 'Phoenix 101989 assembly failed.' }
-    & $Tools.Python tools\build_settings.py $Phoenix $current $Phoenix101989 $Phoenix102170
+    & $Tools.Python tools\build_settings.py $Phoenix $Phoenix101652 $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Unsupported Phoenix binary or build error.' }
 }
 

@@ -22,57 +22,6 @@ internal sealed partial class PhoenixLayout
         get { return Matched + "/" + Sites + " sites, " + ResolvedHosts + "/" + Hosts + " dependencies"; }
     }
 
-    sealed class Point
-    {
-        internal readonly string Kind, Name;
-        internal readonly int Rva, Left, Size, KeyOffset, Target;
-        internal readonly ulong Key;
-        internal readonly int[] Mask;
-        internal readonly byte[] Digest;
-        internal int Found, Hits;
-        internal long Destination;
-        internal Point Next;
-
-        internal Point(string[] fields)
-        {
-            Kind = fields[0];
-            Name = fields[1];
-            Rva = Convert.ToInt32(fields[2], 16);
-            Left = int.Parse(fields[3]);
-            Size = int.Parse(fields[4]);
-            KeyOffset = int.Parse(fields[5]);
-            Key = BitConverter.ToUInt64(Hex(fields[6]), 0);
-            Digest = Hex(fields[7]);
-            Mask = fields[8] == "-" ? new int[0] : Array.ConvertAll(fields[8].Split(','), int.Parse);
-            Target = Convert.ToInt32(fields[9], 16);
-        }
-
-        static byte[] Hex(string text)
-        {
-            var bytes = new byte[text.Length / 2];
-            for (int i = 0; i < bytes.Length; i++)
-                bytes[i] = Convert.ToByte(text.Substring(i * 2, 2), 16);
-            return bytes;
-        }
-
-        internal void Match(byte[] text, int start, int count, int offset, SHA256 sha, byte[] scratch)
-        {
-            if (start < 0 || start > count - Size || Hits >= 2) return;
-            Buffer.BlockCopy(text, start, scratch, 0, Size);
-            foreach (int i in Mask) Array.Clear(scratch, i, 4);
-            byte[] hash = sha.ComputeHash(scratch, 0, Size);
-            for (int i = 0; i < hash.Length; i++)
-                if (hash[i] != Digest[i]) return;
-            Found = TextRva + offset + start + Left;
-            if (Target != 0)
-            {
-                int length = Name == "Gear" || Name == "NextCategory" ? 7 : 5;
-                Destination = (long)Found + length + BitConverter.ToInt32(text, start + Left + length - 4);
-            }
-            Hits++;
-        }
-    }
-
     PhoenixLayout(bool modern, bool latest)
     {
         Modern = modern;
@@ -87,7 +36,19 @@ internal sealed partial class PhoenixLayout
             dataHash = reader.ReadLine().Split(' ')[1];
             string line;
             while ((line = reader.ReadLine()) != null)
-                points.Add(new Point(line.Split(' ')));
+            {
+                var point = new Point(line.Split(' '));
+                if (point.Kind != "body")
+                {
+                    points.Add(point);
+                    continue;
+                }
+                var host = points[points.Count - 1];
+                if (!latest || host.Kind != "host" || host.Name != point.Name || host.Rva != point.Rva ||
+                    host.Body != null || point.Size < host.Size || point.Left != 0 || point.Target != 0)
+                    throw new InvalidDataException("Invalid Phoenix function reference.");
+                host.Body = point;
+            }
         }
     }
 
@@ -112,13 +73,14 @@ internal sealed partial class PhoenixLayout
             if (report != null) report.WriteLine("Reference Phoenix " +
                 (layout.Latest ? "2.0.101989" : layout.Modern ? "2.0.101652" : "2.0.101321"));
             layout.Portable = layout.Latest && length != 0x1410B800;
-            bool complete = layout.Search(file, length, sha, report);
+            layout.Scan(file, length, sha);
+            bool complete = layout.Resolve(file, header, report);
             if (layout.Portable)
             {
                 bool portable = complete && layout.CheckPortable(file, header, sha);
                 layout.Compatible = portable;
                 if (report != null)
-                    report.WriteLine("{0}. Relocated sections and data: {1}. Full match: {1}", layout.Summary, portable);
+                    layout.Report(report, "Relocated sections and data", portable);
                 return layout;
             }
             // A rebuild can change the timestamp, checksum and certificate.
@@ -129,9 +91,17 @@ internal sealed partial class PhoenixLayout
             layout.Compatible = complete && geometry && file.Length >= layout.DataEnd &&
                 layout.SameData(file, sha) && (!layout.Latest || layout.CheckCopyTable(file, 0x1410D000, 0x1410BC00, 0xC438800));
             if (report != null)
-                report.WriteLine("{0}. PE layout: {1}. Full match: {2}", layout.Summary, geometry, layout.Compatible);
+                layout.Report(report, "PE layout", geometry);
             return layout;
         }
+    }
+
+    void Report(TextWriter report, string check, bool passed)
+    {
+        if (Compatible && DisabledPlugin != null)
+            report.WriteLine("Disabled plugin: " + DisabledPlugin);
+        report.WriteLine("{0}. {1}: {2}. Full match: {3}", Summary, check, passed,
+            Compatible && DisabledPlugin == null);
     }
 
     static string HexDigest(byte[] bytes)
@@ -170,82 +140,6 @@ internal sealed partial class PhoenixLayout
         if (right > left) Array.Clear(buffer, left - start, right - left);
     }
 
-    bool Search(Stream file, int length, SHA256 sha, TextWriter report)
-    {
-        // One linear pass, grouping search keys by the first two bytes.
-        var heads = new Point[65536];
-        int maxSize = 0;
-        foreach (var p in points)
-        {
-            int i = (ushort)p.Key;
-            p.Next = heads[i];
-            heads[i] = p;
-            maxSize = Math.Max(maxSize, p.Size);
-        }
-        var scratch = new byte[maxSize];
-        // Include both sides of each search key at a chunk boundary, but
-        // count the key only once. Memory use is independent of the EXE size.
-        const int chunk = 4 * 1024 * 1024;
-        var text = new byte[chunk + maxSize * 2];
-        for (int position = 0; position < length; position += chunk)
-        {
-            int offset = Math.Max(0, position - maxSize);
-            int count = Math.Min(length, position + chunk + maxSize) - offset;
-            int limit = Math.Min(count - 7, position + chunk - offset);
-            file.Position = TextStart + offset;
-            for (int read = 0; read < count;)
-            {
-                int n = file.Read(text, read, count - read);
-                if (n == 0) throw new EndOfStreamException();
-                read += n;
-            }
-            for (int i = position - offset; i < limit; i++)
-            {
-                var p = heads[text[i] | text[i + 1] << 8];
-                if (p == null) continue;
-                ulong key = BitConverter.ToUInt64(text, i);
-                for (; p != null; p = p.Next)
-                    if (p.Key == key) p.Match(text, i - p.KeyOffset, count, offset, sha, scratch);
-            }
-        }
-        var unique = new HashSet<int>();
-        foreach (var p in points)
-        {
-            bool site = p.Kind == "site";
-            if (site) Sites++; else Hosts++;
-            if (p.Hits == 1 && unique.Add(p.Found))
-            {
-                locations.Add(p.Rva, p.Found);
-                if (site) Matched++; else ResolvedHosts++;
-            }
-            else if (p.Hits > 1) Ambiguous++;
-            if (report != null)
-                report.WriteLine("{0} {1} {2:X8} {3}", p.Kind, p.Name, p.Rva,
-                    p.Hits == 1 ? p.Found.ToString("X8") : p.Hits == 0 ? "missing" : "ambiguous");
-        }
-        if (locations.Count != points.Count) return false;
-        foreach (var p in points)
-        {
-            if (p.Target == 0) continue;
-            int target = p.Target;
-            if (Portable && target >= DataStart + Bias)
-            {
-                if (p.Destination < 0 || p.Destination > int.MaxValue || locations.ContainsKey(target)) return false;
-                locations.Add(target, (int)p.Destination);
-                continue;
-            }
-            if (target < DataStart + Bias && !locations.TryGetValue(p.Target, out target)) return false;
-            if (p.Destination != target) return false;
-        }
-        // Overlapping windows (including returns into a modified function)
-        // must agree on their translation.
-        foreach (var a in points)
-            foreach (var b in points)
-                if (b.Rva >= a.Rva - a.Left && b.Rva < a.Rva - a.Left + a.Size &&
-                    b.Found - a.Found != b.Rva - a.Rva) return false;
-        return true;
-    }
-
     int Delta(int rva)
     {
         if (!Compatible) throw new InvalidDataException("Incomplete Phoenix layout.");
@@ -254,6 +148,7 @@ internal sealed partial class PhoenixLayout
 
     internal static void WriteSite(FileStream file, PhoenixLayout layout, int position, byte[] data)
     {
+        if (layout != null && layout.Compatible && layout.omitted.Contains(position + Bias)) return;
         int delta = layout == null ? 0 : layout.Delta(position + Bias);
         if (layout != null && (delta != 0 || layout.Portable) && data.Length >= 5)
         {

@@ -90,17 +90,26 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
         !query.matches(info.description.text, info.description.size))
         return;
     Switch control, seed;
-    bool enabled = Plugins.enabled[index];
+    bool blocked = unavailable(index);
+    bool enabled = !blocked && Plugins.enabled[index];
     MakeSwitch(&seed, info.id.text, info.id.size, enabled);
     SetTitle(&control, &seed, &info.name);
     // The rich description builder accepts Vec<Span>. Use the vacant
     // plain-text slot of this newly constructed control instead.
-    control.detail = info.description;
-    auto click = capture(ctx, index);
-    click->strong = 2; // One owner in the switch, one in the card's click list.
-    click->value.change = {!enabled, false};
-    control.capture = click;
-    control.methods = Prefs.methods;
+    control.detail = blocked ? literal("Disabled after a Discord update. Back in a future CordPlus release.")
+                             : info.description;
+    Rc* click = nullptr;
+    if (blocked) {
+        control.flags[1] = 1;
+        control.capture = nullptr;
+        control.methods = nullptr;
+    } else {
+        click = capture(ctx, index);
+        click->strong = 2; // One owner in the switch, one in the card's click list.
+        click->value.change = {!enabled, false};
+        control.capture = click;
+        control.methods = Prefs.methods;
+    }
     Div row, card, result, tile;
     SwitchDiv(&row, &control);
     // Let the switch row grow into the space left by the glyph and padding.
@@ -111,16 +120,17 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     fullWidth(&card);
     auto style = DivStyle(&card);
     style[Style::AlignItems] = Style::Center;
-    style[Style::Cursor] = Style::Pointer; // pointing hand
+    if (!blocked) style[Style::Cursor] = Style::Pointer;
     grow(&card);
-    pluginIcon(&card, info.icon);
+    pluginIcon(&card, info.icon, blocked);
     append(&card, &row);
     surface(&result, &card);
     // Give the painted Div a stable ID distinct from the nested switch.
     DivId(&card, &result, info.tile.text, info.tile.size);
-    PushClick(Interactivity(&card) + 0x2e8, click, Prefs.methods);
+    if (click) PushClick(Interactivity(&card) + 0x2e8, click, Prefs.methods);
     append(&tile, &card);
-    if (info.panel != Panel::None) tileButton(&tile, ctx, index, info.gear.text, info.gear.size, info.panel);
+    if (!blocked && info.panel != Panel::None)
+        tileButton(&tile, ctx, index, info.gear.text, info.gear.size, info.panel);
     tileButton(&tile, ctx, index, info.star.text, info.star.size);
     grid->add(&tile);
 }

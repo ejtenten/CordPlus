@@ -85,16 +85,24 @@ function New-ReleaseInfo([string]$Root) {
     }
 }
 
+# The standalone report and all production binaries must scan with the same maps.
+function Get-PhoenixLayoutOptions {
+    @(
+        'src\phoenix\PhoenixLayout.cs', 'src\phoenix\PhoenixSearch.cs', 'src\phoenix\PhoenixPortable.cs', 'src\phoenix\PhoenixPlugins.cs'
+        '/resource:src\phoenix\phoenix.map,CordPlus.PhoenixMap'
+        '/resource:src\phoenix\phoenix_101652.map,CordPlus.PhoenixMap101652'
+        '/resource:src\phoenix\phoenix_101989.map,CordPlus.PhoenixMap101989'
+    )
+}
+
 # Keep the lists explicit. Test fixtures never enter the installer by directory glob.
 function Get-CompilationOptions([string]$Compiler) {
     $fx = Split-Path $Compiler
     $core = @(
         '/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+'
         'src\phoenix\Phoenix.cs', 'src\phoenix\Phoenix.SupportFiles.cs', 'src\phoenix\Phoenix.Processes.cs'
-        'src\phoenix\PhoenixLayout.cs', 'src\phoenix\PhoenixPortable.cs', 'src\phoenix\Phoenix.Compatibility.cs', 'src\phoenix\Phoenix.Removal.cs'
-        '/resource:src\phoenix\phoenix.map,CordPlus.PhoenixMap'
-        '/resource:src\phoenix\phoenix_101652.map,CordPlus.PhoenixMap101652'
-        '/resource:src\phoenix\phoenix_101989.map,CordPlus.PhoenixMap101989'
+        'src\phoenix\Phoenix.Migration.cs', 'src\phoenix\Phoenix.Compatibility.cs', 'src\phoenix\Phoenix.Removal.cs'
+        Get-PhoenixLayoutOptions
         'build\Version.g.cs'
     )
     $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs', 'build\101989\Settings.g.cs', 'build\102170\Settings.g.cs')

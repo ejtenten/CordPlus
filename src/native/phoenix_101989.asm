@@ -276,4 +276,7 @@ PluginPages BYTE ViewRoute, ViewRoute
 GroupLabel BYTE "CordPlus"
 PluginsLabel BYTE "Plugins"
 SettingsLabel BYTE "Settings"
+; Zero on a full match, otherwise the 1-based catalog index. Immutable per build.
+PUBLIC UnavailablePlugin
+UnavailablePlugin BYTE 0
 END

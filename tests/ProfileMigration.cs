@@ -1,6 +1,20 @@
 using System;
 using System.IO;
 
+// Compiled only into this test process. Remove every pinned hash for 102170
+// so the real publisher, discovery, staging and restore paths have to run.
+internal sealed partial class Phoenix
+{
+    internal static void HideStableProfile()
+    {
+        int index = Array.FindIndex(Bundled, p => p.Original == Settings102170.Original);
+        if (index <= 0) throw new Exception("Missing stable test profile");
+        Bundled[index] = Bundled[0];
+        if (Array.Exists(Bundled, p => p.Recognizes(Settings102170.Original) || p.Recognizes(Settings102170.CordPlus)))
+            throw new Exception("102170 still pinned");
+    }
+}
+
 // Four real client images on disk, no running Discord or network required.
 internal static class ProfileMigration
 {
@@ -41,11 +55,17 @@ internal static class ProfileMigration
             if (!latest.Installed() || latest.VerifiedReference != Settings101989.Version ||
                 Phoenix.Hash(latest.Original) != Settings101989.Original || File.ReadAllText(prefs) != text)
                 throw new Exception("Incorrect migration to 101989");
+            if (Array.IndexOf(args, "--discover") >= 0)
+            {
+                Phoenix.HideStableProfile();
+                Console.WriteLine("Testing a signed 102170 update without the pinned profile");
+            }
             Directory.CreateDirectory(d);
             File.Copy(args[3], Path.Combine(d, "Discord.exe"));
             if (!latest.KeepOnNewBuild()) throw new Exception("No transition to 102170");
             var stable = latest.Refresh();
             if (!stable.Installed() || stable.VerifiedReference != Settings102170.Version ||
+                stable.Profile.CordPlus != Settings102170.CordPlus ||
                 Phoenix.Hash(stable.Original) != Settings102170.Original || File.ReadAllText(prefs) != text)
                 throw new Exception("Incorrect migration to 102170");
             Directory.CreateDirectory(unknown);

@@ -82,8 +82,26 @@ internal sealed partial class PhoenixLayout
             rva += ((long)Math.Max(size, span) + 4095) & ~4095L;
             Array.Clear(normalized, i + 8, 16);
         }
-        return raw == end && rva == ui && HexDigest(sha.ComputeHash(normalized)) ==
+        int entry = Int(header, 0xa0);
+        if (entry < TextRva || entry - TextRva >= Int(header, 0x188)) return false;
+        // Normalization permits the directories to move, not to disappear or
+        // point outside their owning section. This also applies without a fallback.
+        foreach (int dir in new[] {0x108, 0x130, 0x148, 0x150, 0x160})
+        {
+            long start = Int(header, dir), span = Int(header, dir + 4);
+            if (start < dataRva || span <= 0 || start + span > (long)dataRva + Int(header, 0x1b0))
+                return false;
+        }
+        return raw == end && rva == ui && Int(header, 0x11c) % 12 == 0 &&
+            MatchesSection(header, 0x118, 0x1f8) && MatchesSection(header, 0x110, 0x2c0) &&
+            MatchesSection(header, 0x128, 0x2e8) && HexDigest(sha.ComputeHash(normalized)) ==
             "667107636f52d86a5528dddc2fc5792c0463675eda92bebaa77b320991f5a338";
+    }
+
+    static bool MatchesSection(byte[] header, int directory, int section)
+    {
+        return Int(header, directory) == Int(header, section + 12) &&
+            Int(header, directory + 4) == Int(header, section + 8);
     }
 
     bool Imports(Stream file, byte[] header)

@@ -108,6 +108,13 @@ internal static class BadgeTests
             Check(string.Join(",", log) == "view,share,leave,view,leave", "Worker lifecycle");
             Check(view.ReadInt64(32) == 8 && view.ReadInt64(48) == 1, "New owner");
         }
+        CheckUpdateStates();
+        Console.WriteLine(
+            "OK  badge rotation, TTL, viewer choice, withdrawal, account switch and update states");
+    }
+
+    static void CheckUpdateStates()
+    {
         var release = "{\"version\":\"0.4.3\",\"platform\":\"windows\",\"architecture\":\"x64\"," +
                       "\"discordPhoenix\":\"" + Settings.Version +
                       "\",\"downloadUrl\":\"/downloads/CordPlus-0_4_3.exe\"," +
@@ -119,7 +126,28 @@ internal static class BadgeTests
         Check(UpdateMonitor.ReleaseState(bytes, Updates.Parse("0.4.3"), out label) == 1 && label == null,
             "Current");
         Check(UpdateMonitor.ReleaseState(new byte[0], Updates.Parse("0.4.3"), out label) == 3, "Unavailable");
-        Console.WriteLine(
-            "OK  badge rotation, TTL, viewer choice, withdrawal, account switch and update states");
+        var older = Updates.Parse("0.4.2");
+        var same = Updates.Parse("0.4.3");
+        var newer = Updates.Parse("0.4.4");
+        for (int build = 200000; build < 200100; ++build)
+        {
+            string phoenix = "2.0." + build;
+            Check(UpdateMonitor.ReleaseState(bytes, newer, out label, phoenix) == 1 && label == null,
+                "Local release ahead of server");
+            Check(UpdateMonitor.ReleaseState(bytes, same, out label, phoenix) == 1 && label == null,
+                "Same release after Phoenix update");
+            Check(UpdateMonitor.ReleaseState(bytes, older, out label, phoenix) == 4 && label == null,
+                "Manual link only for unlisted Phoenix");
+            Check(Updates.Newer(bytes, older, phoenix) == null, "No automatic notice for unlisted Phoenix");
+        }
+        Check(UpdateMonitor.ReleaseState(bytes, older, out label, "2.0.200000", Settings.Version) == 2 &&
+              label == "0.4.3", "Verified reference enables automatic notice");
+        var listed = Encoding.ASCII.GetBytes(release.Insert(1, "\"discordPhoenixVersions\":[\"2.0.102170\"],"));
+        Check(UpdateMonitor.ReleaseState(listed, older, out label, "2.0.102170") == 2, "Additional profile");
+        foreach (var bad in new[] { release.Replace("windows", "linux"), release.Replace("x64", "arm64"),
+                  release.Replace("0_4_3", "0_4_9"), release.Replace(new string('a', 64), "wrong") })
+            Check(UpdateMonitor.ReleaseState(Encoding.ASCII.GetBytes(bad), newer, out label, "2.0.200000") == 3,
+                "Invalid metadata must not report up to date");
+        Console.WriteLine("OK  100 unlisted Phoenix versions, older, equal and newer CordPlus feeds");
     }
 }

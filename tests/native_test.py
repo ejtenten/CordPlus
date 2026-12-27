@@ -212,12 +212,13 @@ def verify_general(vm):
     vm.write(vm.symbols["ShowPlugins"], b"\x02")
     view = 0x604000
     vm.write(vm.symbols["Badges"], struct.pack("<QQ", view, 123456789123456789))
-    for state, caption in enumerate((b"Checking...", b"Up to date", b"Update", b"Unavailable")):
+    for state, caption in enumerate((b"Checking...", b"Up to date", b"Update", b"Unavailable", b"Update")):
         vm.write(view + 56, struct.pack("<Q", state))
         vm.invoke(vm.symbols["RenderSettings"], vm.root, vm.ctx)
         assert vm.layout == [b"General", b"Show my badge", b"Show CordPlus badges", b"Client", caption]
-        assert bool(vm.observed["versionClick"]) == (state == 2)
-        if state == 2:
+        assert bool(vm.observed["versionClick"]) == (state in (2, 4))
+        assert (b"installer will check Discord compatibility" in vm.observed["updateDetail"]) == (state == 4)
+        if state in (2, 4):
             vm.observed["opening"] = True
             vm.write(vm.rc + 256, vm.observed["versionClick"])
             vm.invoke(vm.symbols["CheckPlugin"], vm.rc + 256, 0)
@@ -236,7 +237,7 @@ def verify_general(vm):
             vm.invoke(vm.symbols["CheckPlugin"], vm.rc + 256, 0)
             assert not vm.observed[68] and before == vm.options
     print(
-        "OK  General, reciprocal visibility, previous preference, Client, four update states and website link"
+        "OK  General, reciprocal visibility, previous preference, Client, five update states and website link"
     )
     vm.observed.update(frameClick=True, redraws=[])
     print("OK  native star hover, callbacks, switches, dividers, order, empty states, search, six widths")
@@ -354,3 +355,15 @@ def verify_switch(image, release=False, modern=False, newest=False):
         verify_uninstall(vm)
     else:
         verify_probe(vm)
+    if newest:
+        for index, key in enumerate(newest.PLUGINS, 1):
+            page = SettingsFixture(image, True, True, newest)
+            page.unavailable = key.encode()
+            page.write(page.symbols["UnavailablePlugin"], bytes([index]))
+            page.invoke(page.symbols["BootPlugins"], 0, 0)
+            page.invoke(page.symbols["RenderPlugins"], page.root, page.ctx)
+            page.check_layout([2, 2, 2, 2])
+            assert page.observed["inactive"] == b"cordplus-tile-" + page.unavailable
+            assert len(page.stars) == 8 and page.unavailable not in page.gears
+            assert not page.values and not page.writes
+        print("OK  eight disabled tiles, gray icons, explanation, no toggle or gear, favorites retained")

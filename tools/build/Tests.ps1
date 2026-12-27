@@ -55,11 +55,11 @@ function Invoke-BuildTests([hashtable]$Tools, [hashtable]$Options, [string]$Stag
     $files = $Options.FileTests
     & $Tools.Compiler /target:exe /out:build\FileTests.exe @files tests\FileTests.cs
     if ($LASTEXITCODE) { throw 'Test compilation failed.' }
-    & .\build\FileTests.exe $Phoenix $Tools.Python (Get-CurrentReference $Phoenix101652) $Phoenix101989 $Phoenix102170
+    & .\build\FileTests.exe $Phoenix $Tools.Python $Phoenix101652 $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Tests failed.' }
     & $Tools.Compiler /target:exe /out:build\ProfileMigration.exe @files tests\ProfileMigration.cs
     if ($LASTEXITCODE) { throw 'Migration test compilation failed.' }
-    & .\build\ProfileMigration.exe $Phoenix (Get-CurrentReference $Phoenix101652) $Phoenix101989 $Phoenix102170
+    & .\build\ProfileMigration.exe $Phoenix $Phoenix101652 $Phoenix101989 $Phoenix102170
     if ($LASTEXITCODE) { throw 'Profile migration failed.' }
     & $Tools.Python tests\latest_test.py $Phoenix101989
     if ($LASTEXITCODE) { throw 'Phoenix 101989 native tests failed.' }

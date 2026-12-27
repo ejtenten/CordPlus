@@ -65,8 +65,18 @@ def instructions(image, rva, left, right):
     # Decode forwards from a boundary that reaches the known instruction.
     # Never begin the second half inside a masked operand.
     pos = rva - BIAS
-    for extra in range(16):
-        off = pos - left - 16 - extra
+    offsets = [pos - left - 16 - extra for extra in range(16)]
+    if current.VERSION == "2.0.101989":
+        # A coincidental E8 in an object offset can also decode as a call.
+        # Prefer an instruction boundary reached from a known function entry.
+        begin, _ = function_bounds(image, rva - left)
+        if begin:
+            off = begin - BIAS
+            for address, size, _, _ in DECODER.disasm_lite(image[off:pos], off):
+                if address + size > pos - left:
+                    offsets.insert(0, address)
+                    break
+    for off in offsets:
         prefix = list(DECODER.disasm(image[off:pos], off))
         if prefix and prefix[-1].address + prefix[-1].size == pos:
             yield from prefix
@@ -74,7 +84,26 @@ def instructions(image, rva, left, right):
     yield from DECODER.disasm(image[pos : pos + right + 15], pos)
 
 
-def record(image, kind, name, rva, original, modern=False):
+def function_bounds(image, rva):
+    """Look up the x64 RUNTIME_FUNCTION entry containing this RVA."""
+    directory, size = unpack_from("<II", image, 0x118)
+    name, span, start, raw_size, raw = unpack_from("<8sIIII", image, 0x1F8)
+    if name.rstrip(b"\0") != b".pdata" or directory != start or size != span or size > raw_size or size % 12:
+        raise ValueError("Unexpected Phoenix exception directory")
+    low, high = 0, size // 12
+    while low < high:
+        mid = (low + high) // 2
+        begin, end = unpack_from("<II", image, raw + mid * 12)
+        if begin <= rva < end:
+            return begin, end
+        if begin < rva:
+            low = mid + 1
+        else:
+            high = mid
+    return 0, 0
+
+
+def records(image, kind, name, rva, original, modern=False):
     pos = rva - BIAS
     if original and image[pos : pos + len(original)] != original:
         raise ValueError(f"{name} disagrees with phoenix_profile.py")
@@ -118,12 +147,27 @@ def record(image, kind, name, rva, original, modern=False):
                 left = pos - ins.address
             if ins.address < pos + right < ins.address + ins.size:
                 right = ins.address + ins.size - pos
+    yield fingerprint(image, kind, name, rva, original, left, right, portable)
+    # A preceding function or linker padding can move independently. Keep
+    # the original window and add a second, whole-function digest for entries
+    # at least as large as that window. Never relax a patch site.
+    if portable and kind == "host":
+        begin, end = function_bounds(image, rva)
+        size = end - begin
+        if begin == rva and left + right <= size <= 8192:
+            body = list(DECODER.disasm(image[pos:pos + size], pos))
+            if body and body[-1].address + body[-1].size == pos + size:
+                yield fingerprint(image, "body", name, rva, None, 0, size, portable, body)
+
+
+def fingerprint(image, kind, name, rva, original, left, right, portable, body=None):
+    pos = rva - BIAS
     start = pos - left
     data = bytearray(image[start : pos + right])
     mask = bytearray(len(data))
     offsets = []
     if kind != "count":
-        for ins in instructions(image, rva, left, right):
+        for ins in body or instructions(image, rva, left, right):
             if ins.group(CS_GRP_BRANCH_RELATIVE) and ins.imm_size == 4:
                 offset = ins.imm_offset
             elif portable and name == "memcpy" and ins.address == pos + 32:
@@ -138,21 +182,54 @@ def record(image, kind, name, rva, original, modern=False):
                 continue
             i = ins.address + offset - start
             if 0 <= i <= len(data) - 4:
+                # Whole-body fallbacks have no preceding context. Preserve
+                # local edges within 64 KiB (including internal branches) so
+                # otherwise identical implementations stay distinguishable.
+                if body and abs(unpack_from("<i", data, i)[0]) <= 0x10000:
+                    # The alternate header calls a separate, independently
+                    # verified target. Check its exact origin and destination
+                    # instead of pinning the gap between the two functions.
+                    if name != "AlternateFrame" or ins.address + BIAS != 0x5F0E477:
+                        continue
+                    if ins.mnemonic != "call" or ins.operands[0].imm + BIAS != current.SETTINGS["AlternateTimeTarget"]:
+                        raise ValueError("Unexpected alternate time call")
                 offsets.append(str(i))
                 mask[i : i + 4] = b"\1" * 4
                 data[i : i + 4] = bytes(4)
     # Eight literal bytes to prefilter the full SHA-256 comparison.
     candidates = [m.start() for m in re.finditer(rb"(?=\0{8})", mask)]
-    key = max(candidates, key=lambda i: (len(set(data[i : i + 8])), -abs(i - left)))
+    center = len(data) // 2 if body else left
+    key = max(candidates, key=lambda i: (len(set(data[i : i + 8])), -abs(i - center)))
     target = 0
     if kind == "site" and original[0] in (0xE8, 0xE9):
         target = rva + 5 + unpack_from("<i", original, 1)[0]
     if kind == "site" and name in ("Gear", "NextCategory"):
         target = rva + 7 + unpack_from("<i", original, 3)[0]
-    return " ".join(map(str, (
+    fields = [
         kind, name, f"{rva:x}", left, len(data), key, data[key : key + 8].hex(),
         hashlib.sha256(data).hexdigest(), ",".join(offsets) or "-", f"{target:x}",
-    )))
+    ]
+    # Many functions start with the same eight bytes. Reject other functions
+    # cheaply before copying and hashing a candidate. Use only unmasked bytes.
+    if portable:
+        others = [i for i in candidates if abs(i - key) >= 8]
+        if others:
+            second = max(others, key=lambda i: (len(set(data[i:i + 8])), abs(i - key)))
+            fields.extend((second, data[second:second + 8].hex()))
+    return " ".join(map(str, fields))
+
+
+def check_overlap(row, seen):
+    """Two overlapping windows must agree which bytes can change on relocation."""
+    kind, name, rva, left, size, _, _, _, offsets, *_ = row.split()
+    if kind == "body":
+        return  # stricter rules for local branches in the alternative digest
+    start = int(rva, 16) - int(left)
+    masked = set() if offsets == "-" else {int(i) + j for i in offsets.split(",") for j in range(4)}
+    for i in range(int(size)):
+        previous, variable = seen.setdefault(start + i, (name, i in masked))
+        if variable != (i in masked):
+            raise ValueError(f"{previous} and {name} disagree on relocation at {start + i:#x}")
 
 
 def describe(image, modern=False):
@@ -174,8 +251,12 @@ def describe(image, modern=False):
             start = offset + size
     digest.update(memoryview(image)[start:end])
     yield "data " + digest.hexdigest()
+    seen = {}
     for point in points(modern):
-        yield record(image, *point, modern=modern)
+        for row in records(image, *point, modern=modern):
+            if modern and current.VERSION == "2.0.101989":
+                check_overlap(row, seen)
+            yield row
 
 
 if __name__ == "__main__":

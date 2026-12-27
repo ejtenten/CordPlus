@@ -52,13 +52,25 @@ internal static class Updates
         return release != null && Parse(release.version) > installed ? release : null;
     }
 
-    static bool Supports(Release release, string version)
+    static bool Lists(Release release, string version)
     {
         return version != null && (release.discordPhoenix == version ||
             (release.discordPhoenixVersions != null && Array.IndexOf(release.discordPhoenixVersions, version) >= 0));
     }
 
+    internal static bool Supports(Release release, string phoenix, string reference)
+    {
+        return Lists(release, phoenix) || Lists(release, reference);
+    }
+
+    // Automatic notices require explicit support for the client or its verified reference.
     internal static Release ReadRelease(byte[] json, string phoenix = Settings.Version, string reference = null)
+    {
+        var release = ReadMetadata(json);
+        return release != null && Supports(release, phoenix, reference) ? release : null;
+    }
+
+    internal static Release ReadMetadata(byte[] json)
     {
         if (json == null || json.Length > FeedLimit)
             return null;
@@ -73,7 +85,6 @@ internal static class Updates
             return null;
         }
         if (info == null || info.platform != "windows" || info.architecture != "x64" ||
-            (!Supports(info, phoenix) && !Supports(info, reference)) ||
             info.size <= ReleasePackage.SignatureLength ||
             info.size > ReleasePackage.MaxInstaller || !Regex.IsMatch(info.sha256 ?? "", @"\A[a-f0-9]{64}\z"))
             return null;

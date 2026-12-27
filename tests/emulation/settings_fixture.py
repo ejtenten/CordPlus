@@ -137,6 +137,7 @@ class SettingsFixture:
         self.writes = []
         self.layout = []
         self.favorites = set()
+        self.unavailable = None
         self.options = {}
         self.allocated = []
         self.captures = []
@@ -208,6 +209,8 @@ class SettingsFixture:
                 self.sidebar["drops"].append(self.reg(C))
 
     def observe_labels(self, name):
+        if name == "TextBlock" and self.label(self.reg(D)) == b"Update CordPlus":
+            self.observed["updateDetail"] = self.label(self.reg(R8))
         if name == "MakeLabel":
             text = self.label(self.reg(R8))
             self.layout.append(text)
@@ -286,6 +289,13 @@ class SettingsFixture:
             star = "starId" in self.observed
             ident = self.observed.pop("starId" if star else "tileId")
             assert self.label(interact + self.div_id + 8) == ident
+            if not star and ident.removeprefix(b"cordplus-tile-") == self.unavailable:
+                assert self.word(interact + 0x2F8) == 0
+                assert self.observed["iconColor"] == 0x969DAACC
+                self.observed["nextStar"] = ident.replace(b"-tile-", b"-star-")
+                self.tiles.append(self.styles[self.reg(D)])
+                self.observed["inactive"] = ident
+                return
             assert self.word(interact + 0x2F8) == 1
             listener = self.word(interact + 0x2F0)
             box = self.word(listener)
@@ -340,7 +350,8 @@ class SettingsFixture:
             self.observed["hover"] = 0x606000 + (len(self.stars) + len(self.gears)) * 0x280
         if name == "Background" and "tileId" in self.observed:
             s = self.styles[self.reg(D)]
-            assert self.read(s + 0x27D, 1) == b"\x05"
+            blocked = self.observed["tileId"].removeprefix(b"cordplus-tile-") == self.unavailable
+            assert (self.read(s + 0x27D, 1) == b"\x05") == (not blocked)
             assert [self.length(s, 0x198 + 8 * i) for i in range(4)] == [(0, 12), (0, 16), (0, 41), (0, 16)]
             assert all(self.length(s, 0x130 + 8 * i) == (0, 10) for i in range(4))
             self.observed["cards"] = self.observed.get("cards", 0) + 1
@@ -511,6 +522,13 @@ class SettingsFixture:
             s = self.reg(D) + 0xB0
             assert self.word(s) == 24
             self.observed["SetDetail"] = bytes(self.read(self.word(s + 8), self.word(s + 16)))
+            if self.observed["tileId"].removeprefix(b"cordplus-tile-") == self.unavailable:
+                assert self.observed["SetDetail"] == (
+                    b"Disabled after a Discord update. Back in a future CordPlus release."
+                )
+                assert self.read(self.reg(D) + self.switch_capture + 17, 1) == b"\1"
+                assert self.read(self.reg(D) + self.switch_capture, 16) == bytes(16)
+                return
             assert self.word(self.reg(D) + self.switch_capture) == self.captures[-1]
             vtable = self.word(self.reg(D) + self.switch_capture + 8)
             self.observed["click"] = self.word(vtable + 32)

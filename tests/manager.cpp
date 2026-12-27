@@ -1,4 +1,5 @@
 #define CP_TEST
+static unsigned char testUnavailable;
 static int starts, stops, events, checks;
 
 void checkUpdates() {
@@ -53,5 +54,16 @@ int main() {
     CHECK(toggle(0, false) && !stored && stops == 2);
     OnPage(15, true);
     CHECK(events == 1);
+    stored = true;
+    Plugins = {};
+    testUnavailable = 1;
+    BootPlugins();
+    CHECK(!Plugins.enabled[0] && stored && !toggle(0, true) && !toggle(0, false));
+    OnPage(15, true);
+    CHECK(starts == 4 && events == 1 && stored);
+    testUnavailable = 0;
+    Plugins = {};
+    BootPlugins();
+    CHECK(Plugins.enabled[0] && stored && starts == 5);
     return 0;
 }

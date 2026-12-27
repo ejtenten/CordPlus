@@ -1,10 +1,20 @@
-# CordPlus 0.6.2
+# CordPlus 0.6.4
 
 Lokalne wydanie dla Discord Phoenix **2.0.101321**, **2.0.101652**, **2.0.101989** i **2.0.102170** na Windows x64. We wszystkich czterech profilach karty **CordPlus → Plugins** i **Settings** znajdują się w ustawieniach Discorda po Games & Apps. Osiem wtyczek jest początkowo wyłączonych. Obie opcje odznak są domyślnie włączone. Zapisane wybory mają pierwszeństwo.
 
-Wzorem interfejsu i zachowania wtyczek jest 0.5.7. W poprawionej kompilacji 0.5.12 na Phoenix 2.0.101652 sprawdzono w działającym Discordzie obie karty CordPlus, okno opcji PlatformIndicators i przejścia do stron „Język i czas” oraz „Phoenix”.
+## Sprawdzanie aktualizacji CordPlus
 
-W wersji 0.6.0 na działającym Phoenix 2.0.101989 sprawdzono przejścia w obie strony między Plugins, Settings i Accessibility, filtrowanie ośmiu wtyczek oraz anulowanie odinstalowania. Pełne usuwanie i przywracanie oryginałów sprawdzono na kopiach testowych.
+W **CordPlus → Settings → Client** klient porównuje swoją wersję z [danymi wydania](https://www.cord.plus/api/version.json). Od 0.6.4 brak numeru Phoenix na liście serwera nie blokuje tego porównania.
+
+| Wynik sprawdzenia | Co zobaczysz |
+| --- | --- |
+| Serwer oferuje to samo lub starsze wydanie | **Up to date** |
+| Jest nowsze wydanie dla tego Phoenix lub jego zweryfikowanego profilu | **Update** i możliwość powiadomienia przy starcie |
+| Jest nowsze wydanie, a zgodność wymaga sprawdzenia | **Update** z informacją o sprawdzeniu zgodności przez instalator. Bez automatycznego powiadomienia |
+| Sprawdzanie trwa | **Checking...** |
+| Brak odpowiedzi, błędne dane wydania lub niedostępny proces sprawdzający | **Unavailable** |
+
+Przycisk **Update** otwiera [stronę pobierania](https://cord.plus/download/). Instalację uruchamiasz samodzielnie. Instalator weryfikuje pliki Discorda także wtedy, gdy serwer wymienia daną wersję Phoenix.
 
 ## Odinstalowanie po aktualizacji Discorda
 
@@ -20,9 +30,13 @@ Automatyczne przenoszenie jest włączone przy integracji natywnej. CordPlus spr
 
 Profil 102170 współdzieli kod interfejsu z 101989. Plik [phoenix_102170.py](tools/phoenix_102170.py) zawiera adresy dla konkretnego EXE. Test wymaga, aby niezależna ścieżka automatyczna z mapą 101989 utworzyła identyczny wynik na oryginale 102170.
 
-Przy zmianie rozmiaru sekcji kodu w tej rodzinie [PhoenixPortable.cs](src/phoenix/PhoenixPortable.cs) odczytuje położenia sekcji, tabelę Guard CF, importy, kategorie ustawień, typ pola wyszukiwania, ikony i deskryptory źródłowe. Sprawdza też tablicę skoków memcpy. Ponowne połączenie kodu uwzględnia zmianę adresu sekcji CordPlus. Instalator nadal wymaga podpisu Discord Inc. dla nierozpoznanego obrazu, kompletu jednoznacznych dopasowań i zgodności wyniku z próbą na kopii. Kontrola dotyczy używanych fragmentów i struktur. Nowa implementacja GPUI lub zmiana układu obiektów może wymagać nowego wydania.
+W 0.6.3 [PhoenixSearch.cs](src/phoenix/PhoenixSearch.cs) sprawdza dodatkowo 40 pełnych funkcji z rodziny 101989, gdy zmienił się kod przed ich początkiem. [Phoenix.Migration.cs](src/phoenix/Phoenix.Migration.cs) przy ostatniej próbie po wyjściu sprawdza również treść wcześniej odrzuconego pliku o tym samym rozmiarze i czasie zapisu. [Wyniki i sposób powtórzenia testów](PHOENIX-TESTS.md).
 
-Znane obrazy identyfikuje SHA-256. Dla nowego obrazu [PhoenixLayout.cs](src/phoenix/PhoenixLayout.cs) szuka przeniesionych fragmentów na podstawie [mapy 101321](src/phoenix/phoenix.map), [mapy 101652](src/phoenix/phoenix_101652.map) lub [mapy 101989](src/phoenix/phoenix_101989.map). Instalacja wymaga jednoznacznego dopasowania wszystkich punktów, spójnych celów wywołań, zgodnych sekcji i danych oraz podpisu wydawcy oryginału. Dla obrazu o geometrii 101989 porównanie danych pomija dwa znaczniki czasu w katalogu debugowania oraz osiem bajtów identyfikatora kompilacji PDB. Zmiana rejestrów lub układu obiektów może wymagać nowego profilu. Raport porównawczy wymaga tylko nowego pliku i .NET Framework 4.8.
+Jeśli w rodzinie 101989 brakuje wyłącznie punktów przypisanych jednej wtyczce przez [PhoenixPlugins.cs](src/phoenix/PhoenixPlugins.cs), CordPlus pomija wszystkie jej własne miejsca integracji. Karta w **Plugins** jest wyszarzona, ma nieaktywny przełącznik i krótką informację o aktualizacji. Zębatka jest wtedy ukryta. Gwiazdka i wyszukiwanie nadal działają. Przy kolejnym zgodnym uruchomieniu CordPlus odczyta poprzedni wybór z ustawień. Brak wymaganego adresu wspólnego, niejednoznaczność lub niespójny cel wywołania blokują migrację.
+
+Przy zmianie rozmiaru sekcji kodu w tej rodzinie [PhoenixPortable.cs](src/phoenix/PhoenixPortable.cs) odczytuje położenia sekcji, tabelę Guard CF, importy, kategorie ustawień, typ pola wyszukiwania, ikony i deskryptory źródłowe. Sprawdza też tablicę skoków memcpy. Ponowne połączenie kodu uwzględnia zmianę adresu sekcji CordPlus. Instalator wymaga podpisu Discord Inc. dla nierozpoznanego obrazu, jednoznacznego dopasowania wszystkich używanych punktów i zgodności wyniku z próbą na kopii. Nowa implementacja GPUI lub zmiana układu obiektów może wymagać nowego wydania.
+
+Znane obrazy identyfikuje SHA-256. Dla nowego obrazu [PhoenixLayout.cs](src/phoenix/PhoenixLayout.cs) szuka przeniesionych fragmentów na podstawie [mapy 101321](src/phoenix/phoenix.map), [mapy 101652](src/phoenix/phoenix_101652.map) lub [mapy 101989](src/phoenix/phoenix_101989.map). Dla obrazu o geometrii 101989 porównanie danych pomija dwa znaczniki czasu w katalogu debugowania oraz osiem bajtów identyfikatora kompilacji PDB. Raport porównawczy wymaga tylko nowego pliku i .NET Framework 4.8. Przy zgodności częściowej wypisuje identyfikator wyłączonej wtyczki i zwraca kod 0.
 
 ```powershell
 .\tools\Compare-Phoenix.ps1 -Phoenix "$env:LOCALAPPDATA\Discord\phoenix-2.0.102170\Discord.exe"
@@ -83,7 +97,19 @@ Przy zmianach wyglądu zacznij od [siatki kafelków](src/native/settings/grid.hp
 
 Kompilator tworzy po jednym obiekcie dla C++ i ASM. Kolejność nagłówków w `plugins.cpp` i plików `.inc` w `settings.asm` wpływa na wynik. Pliki w `build/` powstają automatycznie. Wersję ustala [app.manifest](src/app.manifest), a [releases.txt](src/releases.txt) przechowuje sumy zainstalowanych obrazów potrzebne do aktualizacji starszych wydań.
 
-## Budowanie i testy
+## Testy bez klucza wydawniczego
+
+Na Windows x64 z .NET Framework 4.8 możesz sprawdzić zgodność lokalnego pliku przez `tools/Compare-Phoenix.ps1`. Z czystego repozytorium działają również trzy osobne serie testów. Umieść własne oryginały w `.work/` pod nazwami `phoenix-2.0.<numer>.original`.
+
+| Polecenie w PowerShellu | Wymagane wersje Phoenix | Zakres |
+| --- | --- | --- |
+| `.\tools\Test-PhoenixUpdates.ps1 -Suite History` | 101652, 101989, 102170 | Zgodność poprzedniej mapy z kolejnym wydaniem |
+| `.\tools\Test-PhoenixUpdates.ps1 -Suite Rebuilds` | 102170 i Python 3.11+ | 100 symulacji przesunięć |
+| `.\tools\Test-PhoenixUpdates.ps1 -Suite Edges` | 102170 i Python 3.11+ | 47 testów granicznych |
+
+Testy działają na kopiach lub odczytują oryginał. Wyniki kompilacji trafiają do `build/`. [Raport dla 0.6.3](PHOENIX-TESTS.md) opisuje zakres symulacji i ich ograniczenia.
+
+## Budowanie wydania i pełne testy
 
 Wymagane są Windows x64, .NET Framework 4.8, PowerShell, Python 3.11 lub nowszy, MSVC x64 z `cl.exe` i `ml64.exe`, Windows SDK z `fxc.exe` oraz oryginalny obraz obsługiwanej wersji Phoenix. Pełny proces, także z opcją `-Test`, podpisuje wydanie i sprawdza podpis. Wymaga istniejącego klucza wydawniczego na profilu autora. Repozytorium zawiera wyłącznie klucze publiczne.
 
@@ -103,14 +129,18 @@ Budowanie wymaga czterech oryginalnych plików. Parametry `-Phoenix`, `-Phoenix1
 - `tests/UpdateTests.cs` i `tests/BadgeTests.cs` sprawdzają podpis, metadane, odznaki i zmiany konta na danych testowych.
 - `tests/manager.cpp` i `tests/catalog_test.py` sprawdzają cykl życia oraz zawartość katalogu. `tests/fixture/` zawiera osobną wtyczkę testową.
 - `tests/verify_ui.py`, `tests/native_test.py` i `tests/features.py` uruchamiają scenariusze natywne. W `tests/emulation/` znajdują się środowiska Unicorn i scenariusze konkretnych funkcji.
-- `tests/UpgradePair.cs` jest dodatkowym testem przejścia między dwoma lokalnymi wydaniami. Użyj `--upgrade-only` dla tego samego Phoenix albo `--after-phoenix <nowy-oryginał> <nowa-wersja>` do sprawdzenia instalacji po zmianie folderu przez launcher. Wersje startowe wybieraj wyłącznie z `../WebPage/downloads/` zgodnie z `CORDPLUS.txt`.
+- `tests/UpgradePair.cs` sprawdza aktualizację między podpisanymi wydaniami. Użyj `--upgrade-only` dla tego samego Phoenix albo `--after-phoenix <nowy-oryginał> <nowa-wersja>` po zmianie folderu przez launcher. W testach wydawniczych wersje startowe pochodzą z `../WebPage/downloads/`.
+- `python tests/website_test.py --metadata-only` porównuje lokalny JSON, wynik PHP, sumę instalatora i profile z historii wydania. Wymaga osobnego katalogu `../WebPage/`, PHP CLI i lokalnej kopii instalatora. Bez tego parametru sprawdza również zgodność strony z bieżącym manifestem klienta.
 - `tests/current_test.py` sprawdza w profilu 101652 obsługę kliknięcia, wybór widoku i zawartość obu kart. Porównuje też obsługę stron „Język i czas” i „Phoenix” z oryginalnym klientem.
 - `tests/latest_test.py` sprawdza w profilach 101989 i 102170 m.in. typ pola wyszukiwania, widoczność kart, przełączanie podsekcji, potwierdzenie odinstalowania oraz działanie wtyczek w emulatorze.
 - `tests/ProfileMigration.cs` sprawdza przeniesienie CordPlus przez cztery wydania Phoenix oraz przywrócenie wszystkich oryginałów po pojawieniu się nieznanego klienta.
+- `tools/Test-PhoenixUpdates.ps1 -Suite Release` sprawdza skaner z podpisanego instalatora na kopiach Phoenix 102170. Obejmuje 100 wariantów przesunięć, 47 prób granicznych oraz 62 pojedyncze zmiany miejsc integracji. [Raport](PHOENIX-TESTS.md) rozdziela pełne dopasowania, wyłączenie jednej wtyczki i odmowy.
 - `tests/emulation/edit_history.py` sprawdza w czterech profilach częściowe aktualizacje tekstu i wymianę całych wiadomości w Phoenix, kolejność wersji, czas lokalny, duplikaty, zmianę konta, limit pamięci oraz restart.
 
 Testy emulują część wywołań Windows i GPUI. Wygląd kart w działającym Discordzie i odznaki pomiędzy dwoma kontami wymagają oddzielnej weryfikacji.
 
 ## Pliki w repozytorium
 
-Git powinien śledzić źródła, testy, zasoby, `tools/build/`, manifest, historię wydań i oba publiczne pliki `src/*Key.txt`. [Reguły ignorowania](.gitignore) wykluczają lokalne kompilacje, archiwa wydań, ustawienia, kopie Discorda oraz materiały prywatne, w tym `tools/CordPlus-key.enc` i pliki DPAPI. Przed pierwszym commitem sprawdź listę za pomocą `git status --short --untracked-files=all`. Instalatory można dołączać do wydań GitHub Releases.
+Git śledzi źródła, testy regresji, dane testowe w `tests/fixture/`, zasoby, skrypty `tools/build/`, mapy w `src/phoenix/`, manifest i historię wydań. Pliki `src/ReleaseKey.txt` i `src/UpdateKey.txt` zawierają klucze publiczne. Skrypt `tools/Backdrop.cs` służy do odtworzenia grafiki instalatora.
+
+[Reguły ignorowania](.gitignore) wykluczają lokalne kompilacje, archiwa wydań, ustawienia, zapisane tła, kopie Discorda, zrzuty pamięci i prywatne materiały do podpisywania. Pliki już śledzone pozostają w historii po zmianie reguł. Przed publikacją przejrzyj `git status --short --untracked-files=all` i `git diff --cached`. Polecenie `git ls-files --cached --ignored --exclude-standard` wykrywa śledzone pliki pasujące do reguł. Podpisane instalatory można dołączać do GitHub Releases.

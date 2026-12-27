@@ -3,7 +3,8 @@ using System.IO.MemoryMappedFiles;
 
 internal static class UpdateMonitor
 {
-    const long Current = 1, Available = 2, Unavailable = 3;
+    // Shared with native/badges/presence.hpp. Only Available can trigger a popup.
+    const long Current = 1, Available = 2, Unavailable = 3, CompatibilityUnknown = 4;
     const int RetryAfterErrorMs = 30000;
     const int RefreshIntervalMs = 300000;
     const int LocalCheckMs = 15000;
@@ -12,12 +13,14 @@ internal static class UpdateMonitor
         string phoenix = Settings.Version, string reference = null)
     {
         label = null;
-        var feed = Updates.ReadRelease(json, phoenix, reference);
+        var feed = Updates.ReadMetadata(json);
         if (feed == null)
             return Unavailable;
         Version offered = Updates.Parse(feed.version);
         if (offered <= installed)
             return Current;
+        if (!Updates.Supports(feed, phoenix, reference))
+            return CompatibilityUnknown;
         label = Phoenix.Display(offered);
         return Available;
     }
@@ -62,9 +65,9 @@ internal static class UpdateMonitor
         catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
     }
 
-    static bool CheckLocalUpdate(Phoenix phoenix, Action<Version> unsupported)
+    static bool CheckLocalUpdate(Phoenix phoenix, Action<Version> unsupported, bool finalAttempt = false)
     {
-        try { return phoenix.KeepOnNewBuild(); }
+        try { return phoenix.TryMigration(finalAttempt); }
         catch (UnsupportedPhoenixException build)
         {
             // A nonempty EXE can still be in the middle of an update.
@@ -78,7 +81,7 @@ internal static class UpdateMonitor
     internal static void FinishTransition(Phoenix phoenix, Action<int> delay, Action<Version> offer)
     {
         Version pending = null;
-        AfterExit(() =>
+        AfterExit(finalAttempt =>
         {
             System.Threading.Mutex installer = null;
             if (!System.IO.Directory.Exists(phoenix.Data) ||
@@ -88,7 +91,7 @@ internal static class UpdateMonitor
                 pending = null;
                 return true;
             }
-            return CheckLocalUpdate(phoenix, version => pending = version);
+            return CheckLocalUpdate(phoenix, version => pending = version, finalAttempt);
         }, delay);
         // Network requests and popups must not consume the launcher's retry window.
         if (pending != null && phoenix.StillUnsupported(pending)) offer(pending);
@@ -96,12 +99,13 @@ internal static class UpdateMonitor
 
     // The launcher sometimes publishes its new target just after Phoenix exits.
     // Stop promptly for manual setup, uninstall or a completed transition.
-    internal static void AfterExit(Func<bool> done, Action<int> delay)
+    internal static void AfterExit(Func<bool, bool> done, Action<int> delay)
     {
-        for (int attempt = 0; attempt < 9; attempt++)
+        const int retries = 8;
+        for (int attempt = 0; attempt <= retries; attempt++)
         {
             if (attempt != 0) delay(1000);
-            if (done()) break;
+            if (done(attempt == retries)) break;
         }
     }
 

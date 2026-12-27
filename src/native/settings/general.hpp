@@ -74,23 +74,25 @@ __declspec(noinline) static void badgeSettings(Div* parent, Context* ctx) {
     stack(&row, false, 16);
     DivStyle(&row)[Style::AlignItems] = Style::Center;
     wrap(&row);
-    Word version = Badges.view ? Badges.view->version : 3;
+    auto version = Badges.view ? static_cast<UpdateState>(Badges.view->version) : UpdateState::Unavailable;
     if (Badges.view) Badges.view->refresh = 1;
-    if (version == 2)
+    if (version == UpdateState::CompatibilityUnknown)
+        textRow(&copy, "Update CordPlus", "New version available. The installer will check Discord compatibility.");
+    else if (version == UpdateState::Available)
         textRow(&copy, "Update CordPlus", "A new version is available. Open the download page.");
-    else if (version == 1)
+    else if (version == UpdateState::Current)
         textRow(&copy, "Update CordPlus", "You're using the latest version of CordPlus.");
-    else if (!version)
+    else if (version == UpdateState::Checking)
         textRow(&copy, "Update CordPlus", "Checking for a newer version...");
     else
         textRow(&copy, "Update CordPlus", "Couldn't check for updates. Check your connection.");
     grow(&copy);
     append(&row, &copy);
-    if (version == 2)
+    if (canOpenDownload(version))
         versionButton(&row, "Update", true);
-    else if (version == 1)
+    else if (version == UpdateState::Current)
         versionButton(&row, "Up to date", false);
-    else if (!version)
+    else if (version == UpdateState::Checking)
         versionButton(&row, "Checking...", false);
     else
         versionButton(&row, "Unavailable", false);

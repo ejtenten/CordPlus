@@ -45,6 +45,17 @@ namespace builtins {
 
 #include "catalog.inc"
 
+// The installer binds this byte on a staged copy only. A compatible build
+// uses zero, so the user's saved choice is picked up again at the next boot.
+#if defined(CP_TEST)
+static bool unavailable(unsigned index) { return testUnavailable == index + 1; }
+#elif defined(CP_101989)
+extern "C" const unsigned char UnavailablePlugin;
+static bool unavailable(unsigned index) { return UnavailablePlugin == index + 1; }
+#else
+static bool unavailable(unsigned) { return false; }
+#endif
+
 bool readChoice(const wchar_t* section, const wchar_t* id, bool fallback);
 bool writeChoice(const wchar_t* section, const wchar_t* id, bool enabled);
 void checkUpdates();
@@ -63,7 +74,8 @@ extern "C" void BootPlugins() {
 #define CP_BOOT(n, id, label, about, initial)                                                                \
     loadOptions(builtins::Plugin_##id::panel);                                                               \
     Plugins.favorite[n] = readChoice(L"Favorites", CP_TEXT(#id), false);                                     \
-    if (readChoice(L"Plugins", CP_TEXT(#id), initial)) Plugins.enabled[n] = builtins::Plugin_##id::start();
+    if (!unavailable(n) && readChoice(L"Plugins", CP_TEXT(#id), initial))                                     \
+        Plugins.enabled[n] = builtins::Plugin_##id::start();
     CP_EACH(CP_BOOT)
 #undef CP_BOOT
 }
@@ -93,6 +105,7 @@ template <class Unit> static bool change(unsigned index, const wchar_t* key, boo
 
 static bool toggle(unsigned index, bool on) {
     BootPlugins();
+    if (unavailable(index)) return false;
 #define CP_TOGGLE(n, id, label, about, initial)                                                              \
     if (index == n) return change<builtins::Plugin_##id>(n, CP_TEXT(#id), on);
     CP_EACH(CP_TOGGLE)

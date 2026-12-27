@@ -28,6 +28,7 @@ internal sealed class PhoenixProfile
 internal sealed class UnsupportedPhoenixException : IOException
 {
     internal readonly Version ClientVersion;
+    internal string ImageHash;
 
     internal UnsupportedPhoenixException(Version version)
         : base("Phoenix " + version + " was found. This CordPlus release does not recognize its Discord.exe. No files were changed.")
@@ -229,7 +230,12 @@ internal sealed partial class Phoenix
         CheckVersion();
         string current = Hash(Client);
         CheckVersion();
-        return VerifyImage(current);
+        try { return VerifyImage(current); }
+        catch (UnsupportedPhoenixException ex)
+        {
+            ex.ImageHash = current;
+            throw;
+        }
     }
 
     string VerifyImage(string current)

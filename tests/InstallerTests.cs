@@ -151,7 +151,19 @@ internal static class InstallerTests
             });
             Check(waits == 8 && offers == 1 && File.ReadAllBytes(unknown)[0] == 9 &&
                   !File.Exists(unknown + ".cordplus-original"), "Unrecognized client remains unchanged");
-            Console.WriteLine("OK  incomplete Phoenix, delayed completion, single fallback and untouched unknown EXE");
+            File.WriteAllBytes(unknown, new byte[stock.Length]);
+            DateTime stamp = File.GetLastWriteTimeUtc(unknown);
+            waits = 0;
+            UpdateMonitor.FinishTransition(next, ms =>
+            {
+                if (++waits != 4) return;
+                File.WriteAllBytes(unknown, stock);
+                File.SetLastWriteTimeUtc(unknown, stamp);
+            }, version => ++offers);
+            Check(waits == 8 && offers == 1 && next.Refresh().Installed() &&
+                  Phoenix.Hash(unknown + ".cordplus-original") == profile.Original,
+                "A preallocated download can finish with the same size and timestamp");
+            Console.WriteLine("OK  incomplete and preallocated Phoenix, delayed completion and untouched unknown EXE");
         }
         finally { dir.Delete(true); }
     }
@@ -160,10 +172,10 @@ internal static class InstallerTests
     {
         int elapsed = 0, polls = 0;
         Action<int> wait = ms => elapsed += ms;
-        UpdateMonitor.AfterExit(() => ++polls == 4, wait);
+        UpdateMonitor.AfterExit(last => ++polls == 4, wait);
         Check(polls == 4 && elapsed == 3000, "Allow a late launcher transition after Phoenix exits");
         elapsed = polls = 0;
-        UpdateMonitor.AfterExit(() => false, wait);
+        UpdateMonitor.AfterExit(last => false, wait);
         Check(elapsed == 8000, "Bounded update grace period");
         elapsed = polls = 0;
         Check(Phoenix.WaitForClient(

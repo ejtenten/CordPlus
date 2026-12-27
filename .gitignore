@@ -2,19 +2,47 @@
 /build/
 /releases/
 /.work/
+/TestResults/
+/artifacts/
+/CordPlus-*.zip
+/CordPlus-*.7z
 *.exe
 *.dll
+*.msi
 *.pdb
 *.obj
 *.ilk
 *.lib
 *.exp
+*.res
+*.dmp
+*.mdmp
+*.stackdump
 *.tmp
 *.bak
-*.cordplus-original
+*.orig
+*.rej
+*~
 
-# Signing material and local configuration. src/*Key.txt contains public keys.
+# Local Discord inputs, installer backups and per-user CordPlus data.
+# Keep src/phoenix/*.map, src/releases.txt and both plugin catalogs in Git.
+*.original
+*.distro
+*.cordplus-original
+*.cordplus-original.*
+*.exe.*
+*.cpb
+settings.ini
+launcher_settings.toml
+phoenix.toml
+keep-after-update
+/Discord/
+/CordPlus/
+
+# Private signing material and local configuration. src/*Key.txt contains public keys.
+/CordPlusBuild/
 *.enc
+*.enc.*
 *.dpapi
 *.dpapi.*
 *.pfx
@@ -22,11 +50,15 @@
 *.key
 *.pem
 *.snk
+*.pkcs8
+*.ppk
+*.jks
+*.keyblob
 .env
 .env.*
 !.env.example
-settings.ini
-launcher_settings.toml
+!.env.sample
+*.local.ps1
 
 # Local Python, IDE and OS files
 .venv/
@@ -35,12 +67,17 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
 .vs/
 .vscode/
 .idea/
 *.user
 *.suo
 *.log
+*.log.*
 Thumbs.db
 [Dd]esktop.ini
 .DS_Store
