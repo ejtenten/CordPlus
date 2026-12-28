@@ -14,9 +14,10 @@ internal sealed partial class Phoenix
         Regular(Path.GetDirectoryName(Client));
         Regular(Client);
         string current = Hash(Client);
-        if (!File.Exists(Original) && !Array.Exists(profiles, p => p.Recognizes(current)))
+        if (!File.Exists(Original) && !Array.Exists(profiles, p => p.Recognizes(current)) &&
+            !(profiles == Bundled && Array.Exists(PhoenixCatalog.Retired, p => p.Recognizes(current))))
             return null; // unmodified or unknown client with no CordPlus backup
-        return VerifyImage(current);
+        return VerifyImage(current, true);
     }
 
     internal List<Phoenix> FindInstallations()
@@ -26,9 +27,8 @@ internal sealed partial class Phoenix
         Regular(Root);
         foreach (string dir in Directory.EnumerateDirectories(Root, "phoenix-*"))
         {
-            string label = Path.GetFileName(dir).Substring("phoenix-".Length);
             Version number;
-            if (!Version.TryParse(label, out number) || number.ToString() != label) continue;
+            if (!TryFolderVersion(dir, out number)) continue;
             Regular(dir);
             var item = new Phoenix(Root, profiles, number);
             if (!File.Exists(item.Client)) continue;

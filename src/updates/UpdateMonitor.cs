@@ -10,7 +10,7 @@ internal static class UpdateMonitor
     const int LocalCheckMs = 15000;
 
     internal static long ReleaseState(byte[] json, Version installed, out string label,
-        string phoenix = Settings.Version, string reference = null)
+        string phoenix = PhoenixCatalog.DefaultVersion, string reference = null)
     {
         label = null;
         var feed = Updates.ReadMetadata(json);

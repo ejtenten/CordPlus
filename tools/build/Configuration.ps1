@@ -35,51 +35,10 @@ function New-ReleaseInfo([string]$Root) {
         "#define CP_VERSION ""$label"""
         "#define CP_DISPLAY ""$display"""
     )
-    $currentHistory = @()
-    $latestHistory = @()
-    $stableHistory = @()
-    $seen = @{}
-    $history = @(foreach ($line in Get-Content -LiteralPath 'src\releases.txt') {
-        if ($line -cnotmatch '^([a-f0-9]{64}) .+$') { throw 'Invalid installed image hash in src\releases.txt.' }
-        $hash = $Matches[1]
-        if ($seen.ContainsKey($hash)) { throw "Duplicate installed image hash in src\releases.txt: $hash" }
-        $seen[$hash] = $true
-        if ($line.EndsWith(' 2.0.101652')) { $currentHistory += $hash; continue }
-        if ($line.EndsWith(' 2.0.101989')) { $latestHistory += $hash; continue }
-        if ($line.EndsWith(' 2.0.102170')) { $stableHistory += $hash; continue }
-        if ($line -match ' \d+\.\d+\.\d{5,}$') { throw "Unknown Phoenix profile in src\releases.txt: $line" }
-        $hash
-    })
-    Set-Content -Encoding Ascii build\Version.g.cs @(
-        "[assembly: System.Reflection.AssemblyVersion(""$version"")]"
-        ''
-        'internal static class ReleaseHistory'
-        '{'
-        '    internal static readonly string[] Hashes ='
-        '    {'
-        foreach ($hash in $history) { '        "' + $hash + '",' }
-        '    };'
-        '    internal static readonly string[] CurrentHashes ='
-        '    {'
-        foreach ($hash in $currentHistory) { '        "' + $hash + '",' }
-        '    };'
-        '    internal static readonly string[] LatestHashes ='
-        '    {'
-        foreach ($hash in $latestHistory) { '        "' + $hash + '",' }
-        '    };'
-        '    internal static readonly string[] StableHashes ='
-        '    {'
-        foreach ($hash in $stableHistory) { '        "' + $hash + '",' }
-        '    };'
-        '}'
-    )
+    Set-Content -Encoding Ascii build\Version.g.cs "[assembly: System.Reflection.AssemblyVersion(""$version"")]"
     return @{
         Root = $Root
         Label = $label
-        History = $history
-        CurrentHistory = $currentHistory
-        LatestHistory = $latestHistory
-        StableHistory = $stableHistory
         Staged = Join-Path $Root "build\$fileName"
         Installer = Join-Path $Root $fileName
     }
@@ -105,7 +64,13 @@ function Get-CompilationOptions([string]$Compiler) {
         Get-PhoenixLayoutOptions
         'build\Version.g.cs'
     )
-    $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs', 'build\101989\Settings.g.cs', 'build\102170\Settings.g.cs')
+    # Include active writers and the shared map adapters, never stale build folders.
+    $image = @('build\Settings.g.cs', 'build\101652\Settings.g.cs', 'build\101989\Settings.g.cs')
+    foreach ($profile in (Get-Content -Raw build\profiles.json | ConvertFrom-Json)) {
+        $source = Join-Path $profile.folder 'Settings.g.cs'
+        if ($source -notin $image) { $image += $source }
+    }
+    $image += 'build\Profiles.g.cs'
     $resources = @('/win32manifest:src\app.manifest', '/win32icon:build\CordPlus.ico')
     $updates = @(
         '/resource:build\Uninstall.exe,CordPlus.Remove'
@@ -132,8 +97,8 @@ function Get-CompilationOptions([string]$Compiler) {
     return @{
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'
         Installer = $resources + $core + $image + $updates + $view
-        # UpdateTests supplies its own tiny Settings implementation.
-        UpdateTests = $core + $updates + 'build\101652\Settings.g.cs' + 'build\101989\Settings.g.cs' + 'build\102170\Settings.g.cs' + '/define:CORDPLUS_TESTS'
+        # UpdateTests supplies a deterministic catalog and a small Settings fixture.
+        UpdateTests = $core + $updates + @('build\101652\Settings.g.cs', 'build\101989\Settings.g.cs') + '/define:CORDPLUS_TESTS'
         FileTests = $core + $image + $updates + '/define:CORDPLUS_TESTS'
     }
 }

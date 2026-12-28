@@ -45,7 +45,7 @@ internal static class Updates
         return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
     }
 
-    internal static Release Newer(byte[] json, Version installed, string phoenix = Settings.Version,
+    internal static Release Newer(byte[] json, Version installed, string phoenix = PhoenixCatalog.DefaultVersion,
         string reference = null)
     {
         var release = ReadRelease(json, phoenix, reference);
@@ -64,7 +64,7 @@ internal static class Updates
     }
 
     // Automatic notices require explicit support for the client or its verified reference.
-    internal static Release ReadRelease(byte[] json, string phoenix = Settings.Version, string reference = null)
+    internal static Release ReadRelease(byte[] json, string phoenix = PhoenixCatalog.DefaultVersion, string reference = null)
     {
         var release = ReadMetadata(json);
         return release != null && Supports(release, phoenix, reference) ? release : null;
@@ -124,7 +124,7 @@ internal static class Updates
     }
 
     internal static Release Check(Version current, Func<byte[]> fetchFeed, Func<bool> eligible,
-        string phoenix = Settings.Version, string reference = null)
+        string phoenix = PhoenixCatalog.DefaultVersion, string reference = null)
     {
         Release release = Newer(fetchFeed(), current, phoenix, reference);
         return release != null && eligible() ? release : null;

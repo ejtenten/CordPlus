@@ -5,7 +5,6 @@ The source executable is only read and is never bundled in the installer.
 import ctypes
 import hashlib
 import mmap
-import os
 from pathlib import Path
 import shutil
 from struct import pack, unpack_from
@@ -13,11 +12,9 @@ import sys
 import tempfile
 
 from installer_source import render_settings
+from profiles import PROFILES, build_number, select_profiles
 from native import link
-import phoenix_profile as legacy
-import phoenix_101652 as current
-import phoenix_101989 as latest
-import phoenix_102170 as stable
+from profiles import current, latest, legacy, stable
 from phoenix_profile import (
     CF_COUNT,
     CF_SIZE,
@@ -41,6 +38,15 @@ def link_settings(folder=BUILD, host_fixups=None, profile=legacy, portable_fixup
 
 
 def ui_changes(image, folder=BUILD, profile=legacy):
+    if image is None:
+        raise ValueError("A fixed Phoenix profile needs a verified original")
+    return layout_changes(folder, profile, image)
+
+
+def layout_changes(folder, profile, image):
+    # A retired map anchor has no fixed writer or installable hash. Its layout
+    # constants are only used by the separately verified compatibility scanner.
+    mapped_only = image is None
     code, addresses = link_settings(folder, profile=profile)
     UI, STATE, STATE_SIZE = profile.UI, profile.STATE, profile.STATE_SIZE
     END_OF_SECTIONS = profile.END_OF_SECTIONS
@@ -53,16 +59,16 @@ def ui_changes(image, folder=BUILD, profile=legacy):
     for address, original, label in widgets:
         before = bytes.fromhex(original)
         pos = address - 0xC00
-        if image[pos : pos + len(before)] != before:
+        if not mapped_only and image[pos : pos + len(before)] != before:
             raise ValueError(f"Different Phoenix settings layout at {label}")
         op = b"\xe8" if before[0] == 0xE8 else b"\xe9"
         changes[pos] = (op + pack("<i", addresses[label] - address - 5)).ljust(len(before), b"\x90")
     # Other stays last. The native Log Out footer reuses its heading.
     pos = profile.CATEGORY_COUNT - 0xC00
-    if image[pos] != 5:
+    if not mapped_only and image[pos] != 5:
         raise ValueError("Unexpected category count")
     changes[pos] = b"\x06"
-    if (any(image[0x310:0x360]) or unpack_from("<I", image, 0xC8)[0] != UI
+    if not mapped_only and (any(image[0x310:0x360]) or unpack_from("<I", image, 0xC8)[0] != UI
             or unpack_from("<I", image, 0x120)[0] != END_OF_SECTIONS):
         raise ValueError("Unexpected Phoenix image")
     changes[0x7E] = pack("<H", 13 if callback else 12)
@@ -80,15 +86,18 @@ def ui_changes(image, folder=BUILD, profile=legacy):
         CF_COUNT, CF_SIZE = profile.CF_COUNT, profile.CF_SIZE
         # Keep every original Guard CF entry. Register the new native
         # switch callback in a separate read-only copy of that table.
-        if callback % 16 or any(image[0x360:0x388]):
+        if callback % 16 or (not mapped_only and any(image[0x360:0x388])):
             raise ValueError("CheckPlugin must have its own aligned CFG entry")
-        if unpack_from("<QQ", image, profile.CF_DIRECTORY) != (0x140000000 + profile.CF_RVA, CF_COUNT):
+        if not mapped_only and unpack_from("<QQ", image, profile.CF_DIRECTORY) != (0x140000000 + profile.CF_RVA, CF_COUNT):
             raise ValueError("Unexpected callback table")
         rva = STATE + STATE_SIZE
         extent = (CF_SIZE + 4 + 511) & ~511
         changes[0x360] = pack("<8sIIII12xI", b".cpmeta", CF_SIZE + 4, rva, extent, end, 0x40000040)
         changes[profile.CF_DIRECTORY] = pack("<QQ", 0x140000000 + rva, CF_COUNT + 1)
-        changes[0x98] = pack("<I", unpack_from("<I", image, 0x98)[0] + extent)
+        initialized = profile.INITIALIZED if mapped_only else unpack_from("<I", image, 0x98)[0]
+        if hasattr(profile, "INITIALIZED") and initialized != profile.INITIALIZED:
+            raise ValueError("Phoenix map header does not match the reference")
+        changes[0x98] = pack("<I", initialized + extent)
         changes[0xC8] = pack("<I", rva + ((extent + 4095) & ~4095))
         changes[end + CF_SIZE] = pack("<I", callback)
         end += extent
@@ -121,6 +130,11 @@ def prepare_image(image, profile=legacy, folder=BUILD):
     changes[0xD0] = image[0xD0:0xD4] = pack("<I", checksum.value)
     with memoryview(image)[:file_size] as result:
         target = hashlib.sha256(result).hexdigest()
+    return render_profile(folder, profile, changes, file_size, table_position, target), target
+
+
+def render_profile(folder, profile, changes, file_size, table_position, target):
+    END_OF_SECTIONS = profile.END_OF_SECTIONS
     fixups = []
     portable = [] if profile is latest else None
     _, symbols = link_settings(folder, fixups, profile, portable)
@@ -134,7 +148,7 @@ def prepare_image(image, profile=legacy, folder=BUILD):
         availability = offset, ids
     name = "Settings" if profile is legacy else "Settings" + profile.VERSION.split(".")[-1]
     return render_settings(changes, target, file_size, table_position, fixups, profile, name,
-                           portable, availability), target
+                           portable, availability)
 
 
 def generate(path, profile=legacy, folder=BUILD):
@@ -154,20 +168,28 @@ if __name__ == "__main__":
         from catalog import generate as generate_catalog
         generate_catalog(ROOT / "plugins", BUILD / "101652" / "catalog.inc", current.PLUGINS)
         sys.exit(0)
-    source = (
-        Path(sys.argv[1])
-        if len(sys.argv) > 1
-        else (Path(os.environ["LOCALAPPDATA"]) / "Discord" / ("phoenix-" + VERSION) / "Discord.exe")
-    )
-    generate(source)
-    if len(sys.argv) > 2:
-        generate(Path(sys.argv[2]), current, BUILD / "101652")
-    if len(sys.argv) > 3:
-        generate(Path(sys.argv[3]), latest, BUILD / "101989")
-    if len(sys.argv) > 4:
-        # Same ABI, different host bindings. Keep the two generated sources separate.
-        folder = BUILD / "102170"
+    active, _ = select_profiles(PROFILES)
+    inputs = sys.argv[1:]
+    if len(inputs) != len(active):
+        raise SystemExit("Pass one original per active Phoenix profile in ascending build order")
+    modules = {build_number(module): module for module, _ in PROFILES}
+    for record, path in zip(active, inputs, strict=True):
+        folder = ROOT / record.folder
         folder.mkdir(exist_ok=True)
-        for obj in ("plugins.obj", "settings.obj"):
-            shutil.copyfile(BUILD / "101989" / obj, folder / obj)
-        generate(Path(sys.argv[4]), stable, folder)
+        if record.adapter != record.number:
+            adapter = BUILD / str(record.adapter) if record.adapter != 101321 else BUILD
+            for obj in ("plugins.obj", "settings.obj"):
+                shutil.copyfile(adapter / obj, folder / obj)
+        generate(Path(path), modules[record.number], folder)
+
+    # Reference adapters can outlive specific EXEs. Never reuse Settings.g.cs
+    # from a previous build or ask for an original outside the active window.
+    for anchor in (legacy, current, latest):
+        number = build_number(anchor)
+        if any(record.number == number for record in active):
+            continue
+        folder = BUILD if anchor is legacy else BUILD / str(number)
+        changes, size, callback = layout_changes(folder, anchor, None)
+        table = anchor.END_OF_SECTIONS + len(changes[anchor.END_OF_SECTIONS]) if callback else None
+        source = render_profile(folder, anchor, changes, size, table, None)
+        (folder / "Settings.g.cs").write_text(source, encoding="ascii")

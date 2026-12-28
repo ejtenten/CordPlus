@@ -1,7 +1,0 @@
-target-version = "py311"
-line-length = 108
-
-[lint.per-file-ignores]
-# Both standalone test entry points add the project's tools folder to sys.path.
-"tests/catalog_test.py" = ["E402"]
-"tests/verify_ui.py" = ["E402"]

@@ -1,5 +1,9 @@
+function Get-PluginCompilerFlags {
+    @('/nologo', '/c', '/utf-8', '/std:c++17', '/W4', '/WX', '/O2', '/Oi', '/GR-', '/Zl')
+}
+
 function Invoke-PluginCompiler([hashtable]$Tools, [switch]$Fixture) {
-    $flags = @('/nologo', '/c', '/utf-8', '/std:c++17', '/W4', '/WX', '/O2', '/Oi', '/GR-', '/Zl')
+    $flags = Get-PluginCompilerFlags
     if ($Fixture) {
         $flags += @('/Ibuild\fixture', '/Itests\fixture', '/Ibuild', '/Fobuild\fixture\plugins.obj')
     } else {
@@ -26,7 +30,7 @@ function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
     return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
 }
 
-function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoenix101652, [string]$Phoenix101989, [string]$Phoenix102170) {
+function Invoke-NativeBuild([hashtable]$Tools, [string[]]$References) {
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
     Invoke-PluginCompiler -Tools $Tools
@@ -35,23 +39,25 @@ function Invoke-NativeBuild([hashtable]$Tools, [string]$Phoenix, [string]$Phoeni
     New-Item -ItemType Directory -Force build\101652 | Out-Null
     & $Tools.Python tools\build_settings.py --catalog-101652
     if ($LASTEXITCODE) { throw 'Invalid 101652 catalog.' }
-    $includes = $Tools.Includes
-    & $Tools.Cpp /nologo /c /utf-8 /std:c++17 /W4 /WX /O2 /Oi /GR- /Zl @includes /Ibuild\101652 /Ibuild /Iplugins /Fobuild\101652\plugins.obj src\native\phoenix_101652.cpp
-    if ($LASTEXITCODE) { throw 'Phoenix 101652 compilation failed.' }
-    & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101652\settings.obj src\native\phoenix_101652.asm
-    if ($LASTEXITCODE) { throw 'Phoenix 101652 assembly failed.' }
+    # These profiles share a plugin catalog and C++ source, but use different assembly adapters.
     New-Item -ItemType Directory -Force build\101989 | Out-Null
-    & $Tools.Cpp /nologo /c /utf-8 /std:c++17 /W4 /WX /O2 /Oi /GR- /Zl /DCP_101989 @includes /Ibuild\101652 /Ibuild /Iplugins /Fobuild\101989\plugins.obj src\native\phoenix_101652.cpp
-    if ($LASTEXITCODE) { throw 'Phoenix 101989 compilation failed.' }
-    & $Tools.Assembler /nologo /c /Isrc\native /Fobuild\101989\settings.obj src\native\phoenix_101989.asm
-    if ($LASTEXITCODE) { throw 'Phoenix 101989 assembly failed.' }
-    & $Tools.Python tools\build_settings.py $Phoenix $Phoenix101652 $Phoenix101989 $Phoenix102170
+    foreach ($profileId in '101652', '101989') {
+        $flags = Get-PluginCompilerFlags
+        if ($profileId -eq '101989') { $flags += '/DCP_101989' }
+        $flags += $Tools.Includes
+        & $Tools.Cpp @flags /Ibuild\101652 /Ibuild /Iplugins "/Fobuild\$profileId\plugins.obj" src\native\phoenix_101652.cpp
+        if ($LASTEXITCODE) { throw "Phoenix $profileId compilation failed." }
+        & $Tools.Assembler /nologo /c /Isrc\native "/Fobuild\$profileId\settings.obj" "src\native\phoenix_$profileId.asm"
+        if ($LASTEXITCODE) { throw "Phoenix $profileId assembly failed." }
+    }
+    & $Tools.Python tools\build_settings.py @References
     if ($LASTEXITCODE) { throw 'Unsupported Phoenix binary or build error.' }
 }
 
-function Get-InstalledImageHash {
-    if ((Get-Content -Raw build\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
-        throw 'Missing installed image hash.'
+function Get-InstalledImageHash([string]$Directory = 'build') {
+    $path = Join-Path $Directory 'Settings.g.cs'
+    if ((Get-Content -Raw -LiteralPath $path) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
+        throw "Missing installed image hash in $path."
     }
     return $Matches[1]
 }

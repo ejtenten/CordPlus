@@ -38,34 +38,20 @@ function Send-ExplorerChange([string]$Root, [string]$Installer, [bool]$Replacing
     [CordPlus.Shell]::SHChangeNotify(0x1000, 0x1005, $Root, [IntPtr]::Zero) # UPDATEDIR
 }
 
-function Publish-Release([hashtable]$Release, [string]$ImageHash, [string]$IconHash) {
+function Publish-Release([hashtable]$Release, [array]$Profiles, [string]$IconHash) {
     $installer = $Release.Installer
     $staged = $Release.Staged
     # Remember the installed image for subsequent releases, including users
     # who skip versions. Never record the EXE download hash as a client hash.
-    if ($imageHash -notin $Release.History) {
-        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$imageHash $($Release.Label)"
-    }
-    if ((Get-Content -Raw build\101652\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
-        throw 'Missing Phoenix 101652 installed image hash.'
-    }
-    $currentHash = $Matches[1]
-    if ($currentHash -notin $Release.CurrentHistory) {
-        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$currentHash $($Release.Label) 2.0.101652"
-    }
-    if ((Get-Content -Raw build\101989\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
-        throw 'Missing Phoenix 101989 installed image hash.'
-    }
-    $latestHash = $Matches[1]
-    if ($latestHash -notin $Release.LatestHistory) {
-        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$latestHash $($Release.Label) 2.0.101989"
-    }
-    if ((Get-Content -Raw build\102170\Settings.g.cs) -cnotmatch 'const string CordPlus = "([a-f0-9]{64})"') {
-        throw 'Missing Phoenix 102170 installed image hash.'
-    }
-    $stableHash = $Matches[1]
-    if ($stableHash -notin $Release.StableHistory) {
-        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value "$stableHash $($Release.Label) 2.0.102170"
+    $entries = @(foreach ($profile in $Profiles) {
+        $hash = Get-InstalledImageHash $profile.folder
+        if ($hash -notin $profile.history) {
+            $suffix = if ($profile.build -eq '101321') { '' } else { " 2.0.$($profile.build)" }
+            "$hash $($Release.Label)$suffix"
+        }
+    })
+    if ($entries.Count) {
+        Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value $entries
     }
     # Publish only the validated build, next to build.ps1.
     $replacing = Test-Path -LiteralPath $installer -PathType Leaf

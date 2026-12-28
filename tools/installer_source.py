@@ -13,18 +13,25 @@ def render_settings(changes, target, file_size, table_position, fixups, profile,
         "",
         "internal static class " + name,
         "{",
-        f'    internal const string Version = "{VERSION}";',
-        f'    internal const string Original = "{ORIGINAL}";',
-        f'    internal const string CordPlus = "{target}";',
-        "",
-        "    internal static void WriteUI(FileStream output)",
-        "    {",
-        "        WriteMapped(output, null);",
-        "    }",
-        "",
+    ]
+    if target is not None:
+        lines += [
+            f'    internal const string Version = "{VERSION}";',
+            f'    internal const string Original = "{ORIGINAL}";',
+            f'    internal const string CordPlus = "{target}";',
+            "",
+            "    internal static void WriteUI(FileStream output)",
+            "    {",
+            "        WriteMapped(output, null);",
+            "    }",
+            "",
+        ]
+    lines += [
         "    internal static void WriteMapped(FileStream output, PhoenixLayout layout)",
         "    {",
     ]
+    if target is None:
+        lines.append("        if (layout == null || !layout.Compatible) throw new InvalidDataException();")
     if portable is not None:
         offset, ids = availability
         catalog = ", ".join(f'"{item}"' for item in ids)

@@ -10,6 +10,7 @@ internal sealed class PhoenixProfile
     internal readonly string Original, CordPlus;
     internal readonly Action<FileStream> WriteUI;
     internal readonly string[] Previous;
+    internal string Reference;
 
     internal PhoenixProfile(string original, string cordPlus, Action<FileStream> writeUI, params string[] previous)
     {
@@ -21,7 +22,7 @@ internal sealed class PhoenixProfile
 
     internal bool Recognizes(string hash)
     {
-        return hash == Original || hash == CordPlus || Array.IndexOf(Previous, hash) >= 0;
+        return hash != null && (hash == Original || hash == CordPlus || Array.IndexOf(Previous, hash) >= 0);
     }
 }
 
@@ -62,17 +63,7 @@ internal sealed partial class Phoenix
 
     internal readonly string Root, Client, Launcher, Original, Data, Removal;
     internal readonly Version ClientVersion;
-    // Keep the installed image hashes of released builds for in-place upgrades.
-    internal static readonly string[] Releases = ReleaseHistory.Hashes;
-    static readonly PhoenixProfile[] Bundled = {
-        new PhoenixProfile(Settings.Original, Settings.CordPlus, Settings.WriteUI, Releases),
-        new PhoenixProfile(Settings101652.Original, Settings101652.CordPlus, Settings101652.WriteUI,
-            ReleaseHistory.CurrentHashes),
-        new PhoenixProfile(Settings101989.Original, Settings101989.CordPlus, Settings101989.WriteUI,
-            ReleaseHistory.LatestHashes),
-        new PhoenixProfile(Settings102170.Original, Settings102170.CordPlus, Settings102170.WriteUI,
-            ReleaseHistory.StableHashes)
-    };
+    static readonly PhoenixProfile[] Bundled = PhoenixCatalog.Active;
     readonly PhoenixProfile[] profiles;
     PhoenixProfile verified;
     bool installed;
@@ -84,11 +75,8 @@ internal sealed partial class Phoenix
         get
         {
             if (!installed) return null;
-            if (verified.Original == Settings.Original) return Settings.Version;
-            if (verified.Original == Settings102170.Original) return Settings102170.Version;
-            if (verified.Original == Settings101989.Original) return Settings101989.Version;
-            if (verified.Original == Settings101652.Original) return Settings101652.Version;
-            return null;
+            var reference = Array.Find(Bundled, p => p.Original == verified.Original);
+            return reference == null ? null : reference.Reference;
         }
     }
 
@@ -154,6 +142,12 @@ internal sealed partial class Phoenix
         return Version.TryParse(label, out number) && number.ToString() == label ? number : null;
     }
 
+    static bool TryFolderVersion(string directory, out Version version)
+    {
+        string label = Path.GetFileName(directory).Substring("phoenix-".Length);
+        return Version.TryParse(label, out version) && version.ToString() == label;
+    }
+
     Version LatestVersion()
     {
         if (!Directory.Exists(Root)) return null;
@@ -163,9 +157,8 @@ internal sealed partial class Phoenix
         Version latest = null;
         foreach (string dir in Directory.EnumerateDirectories(Root, "phoenix-*"))
         {
-            string label = Path.GetFileName(dir).Substring("phoenix-".Length);
             Version number;
-            if (!Version.TryParse(label, out number) || number.ToString() != label ||
+            if (!TryFolderVersion(dir, out number) ||
                 (latest != null && number <= latest) ||
                 !File.Exists(Path.Combine(dir, "Discord.exe")))
                 continue;
@@ -238,12 +231,18 @@ internal sealed partial class Phoenix
         }
     }
 
-    string VerifyImage(string current)
+    string VerifyImage(string current, bool removing = false)
     {
         var profile = Array.Find(profiles, p => p.Recognizes(current));
         if (profile == null && verified != null && verified.Recognizes(current)) profile = verified;
-        if (profile == null && profiles == Bundled) profile = ResolveProfile(current);
-        if (profile == null) throw new UnsupportedPhoenixException(ClientVersion);
+        if (profile == null && profiles == Bundled)
+        {
+            // A retired image must never re-enter installation through the layout scanner.
+            profile = Array.Find(PhoenixCatalog.Retired, p => p.Recognizes(current));
+            if (profile == null) profile = ResolveProfile(current);
+        }
+        if (profile == null || (!removing && profile.WriteUI == null))
+            throw new UnsupportedPhoenixException(ClientVersion);
         if (verified != null && verified != profile)
             throw new IOException("Discord changed during setup. Reopen the installer.");
         if (File.Exists(Original))

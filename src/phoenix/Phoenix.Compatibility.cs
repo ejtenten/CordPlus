@@ -16,7 +16,8 @@ internal sealed partial class Phoenix
         using (var input = File.OpenRead(source))
         {
             string original = source == Client ? current : Hash(input);
-            if (Array.Exists(profiles, p => p.Recognizes(original)))
+            if (Array.Exists(profiles, p => p.Recognizes(original)) ||
+                Array.Exists(PhoenixCatalog.Retired, p => p.Recognizes(original)))
                 throw new UnsupportedPhoenixException(ClientVersion);
             var layout = PhoenixLayout.Read(source);
             if (layout == null || !layout.Compatible || !DiscordPublisher.Verified(source))

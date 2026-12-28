@@ -6,7 +6,6 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
 $private = Join-Path $KeyDirectory 'release-key.dpapi'
-# UpdateKey.txt is retained for releases through 0.3.8.
 $public = Join-Path $PSScriptRoot '..\src\ReleaseKey.txt'
 $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
 $format = [Security.Cryptography.CngKeyBlobFormat]::GenericPrivateBlob

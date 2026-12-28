@@ -6,6 +6,11 @@
 /artifacts/
 /CordPlus-*.zip
 /CordPlus-*.7z
+/*.patch
+/*.diff
+*.original.*
+*.distro.*
+*.part
 *.exe
 *.dll
 *.msi
@@ -25,7 +30,7 @@
 *~
 
 # Local Discord inputs, installer backups and per-user CordPlus data.
-# Keep src/phoenix/*.map, src/releases.txt and both plugin catalogs in Git.
+# Keep src/phoenix/*.map, src/releases.txt and plugins/catalog.json in Git.
 *.original
 *.distro
 *.cordplus-original
@@ -39,7 +44,7 @@ keep-after-update
 /Discord/
 /CordPlus/
 
-# Private signing material and local configuration. src/*Key.txt contains public keys.
+# Private signing material and local configuration. src/ReleaseKey.txt is public.
 /CordPlusBuild/
 *.enc
 *.enc.*
@@ -59,6 +64,23 @@ keep-after-update
 !.env.example
 !.env.sample
 *.local.ps1
+
+# Local regression suites, reports and maintainer utilities.
+/tests/
+/requirements-test.txt
+/PHOENIX-TESTS.md
+/tools/build/Tests.ps1
+/tools/Test-PhoenixUpdates.ps1
+/tools/Compare-Phoenix.ps1
+/tools/PhoenixReport.cs
+/tools/phoenix_map.py
+/tools/Backdrop.cs
+/tools/export-key.ps1
+/tools/import-key.ps1
+/src/UpdateKey.txt
+/ruff.toml
+/.clang-format
+/.editorconfig
 
 # Local Python, IDE and OS files
 .venv/
