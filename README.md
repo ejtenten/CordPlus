@@ -23,7 +23,7 @@
 </p>
 
 <details>
-<summary>More screenshots - Discord chat and installer</summary>
+<summary>More screenshots</summary>
 
 <p align="center">
   <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="48%" alt="Discord chat with a custom background, edit history and device indicators"></a>
