@@ -1,11 +1,15 @@
 <p align="center">
-  <a href="https://cord.plus/"><img src="assets/CordPlusPhoenix.png" width="88" alt="CordPlus home"></a>
+  <a href="https://cord.plus/"><img src="assets/CordPlusSeparator.png" width="800" alt="CordPlus home"></a>
 </p>
 
-<h1 align="center">CordPlus</h1>
+<h3 align="center">CordPlus</h3>
 
 <p align="center">
-  Manage plugins and customize your chat right from Discord settings.
+  <img src="assets/CordPlusDivider.svg" width="800" alt="">
+</p>
+
+<p align="center">
+  Manage plugins and customize Discord Phoenix with a lightweight Client.
 </p>
 
 <p align="center">
@@ -35,7 +39,11 @@
 
 The installer checks compatibility, backs up `Discord.exe`, and installs a modified copy. Uninstalling CordPlus restores the original file.
 
-## Build
+#### Build
+
+<p align="center">
+  <img src="assets/CordPlusDivider.svg" width="800" alt="">
+</p>
 
 - **System** - Windows x64, .NET Framework 4.8, PowerShell, and Python 3.11+.
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
@@ -63,6 +71,8 @@ From the project root, run the build in PowerShell.
 
 The build creates `CordPlus-0_6_5.exe` next to the script and leaves your Discord installation untouched.
 
----
+<p align="center">
+  <img src="assets/CordPlusDivider.svg" width="800" alt="">
+</p>
 
 [CordPlus](https://cord.plus/) - ejten - [Non-commercial license](LICENSE)
