@@ -1,8 +1,39 @@
-# CordPlus 0.6.5
+<p align="center">
+  <a href="https://cord.plus/"><img src="assets/CordPlusPhoenix.png" width="88" alt="CordPlus home"></a>
+</p>
 
-CordPlus adds a plugin manager and customization options to Discord settings on Windows x64.
+<h1 align="center">CordPlus</h1>
 
-The installer checks compatibility, backs up the original `Discord.exe`, and installs a modified copy. Uninstalling CordPlus restores the original file.
+<p align="center">
+  Manage plugins and customize your chat right from Discord settings.
+</p>
+
+<p align="center">
+  <strong><a href="https://cord.plus/download/">Download</a></strong> ·
+  <a href="https://cord.plus/">Website</a> ·
+  <a href="#build">Build from source</a> ·
+  <a href="LICENSE">License</a>
+</p>
+
+<p align="center">
+  <code>v0.6.5</code> <code>Windows x64</code> <code>C++ / C#</code>
+</p>
+
+<p align="center">
+  <a href="assets/screenshots/plugins.png"><img src="assets/screenshots/plugins.png" width="720" alt="CordPlus plugin manager with search, favorites and plugin switches"></a>
+</p>
+
+<details>
+<summary>More screenshots - Discord chat and installer</summary>
+
+<p align="center">
+  <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="49%" alt="Discord chat with a custom background, edit history and device indicators"></a>
+  <a href="assets/screenshots/installer.png"><img src="assets/screenshots/installer.png" width="49%" alt="CordPlus installer ready to install on Windows"></a>
+</p>
+
+</details>
+
+The installer checks compatibility, backs up `Discord.exe`, and installs a modified copy. Uninstalling CordPlus restores the original file.
 
 ## Build
 
@@ -24,7 +55,7 @@ Your public key goes in `src/ReleaseKey.txt`. Keep the private key in `%LOCALAPP
 
 </details>
 
-Run this command from the project root in PowerShell.
+From the project root, run the build in PowerShell.
 
 ```powershell
 .\build.ps1
