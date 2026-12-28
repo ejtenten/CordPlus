@@ -9,9 +9,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://cord.plus/download/">Download</a></strong> ·
-  <a href="https://cord.plus/">Website</a> ·
   <a href="#build">Build from source</a> ·
+  <a href="https://cord.plus/">Website</a> ·
   <a href="LICENSE">License</a>
 </p>
 
@@ -20,15 +19,16 @@
 </p>
 
 <p align="center">
-  <a href="assets/screenshots/plugins.png"><img src="assets/screenshots/plugins.png" width="720" alt="CordPlus plugin manager with search, favorites and plugin switches"></a>
+  <a href="assets/screenshots/plugins.svg"><img src="assets/screenshots/plugins.svg" width="720" alt="CordPlus plugin manager with search, favorites and plugin switches"></a>
 </p>
 
 <details>
 <summary>More screenshots - Discord chat and installer</summary>
 
 <p align="center">
-  <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="49%" alt="Discord chat with a custom background, edit history and device indicators"></a>
-  <a href="assets/screenshots/installer.png"><img src="assets/screenshots/installer.png" width="49%" alt="CordPlus installer ready to install on Windows"></a>
+  <a href="assets/screenshots/chat.svg"><img src="assets/screenshots/chat.svg" width="48%" alt="Discord chat with a custom background, edit history and device indicators"></a>
+  &nbsp;
+  <a href="assets/screenshots/installer.svg"><img src="assets/screenshots/installer.svg" width="48.72%" alt="CordPlus installer ready to install on Windows"></a>
 </p>
 
 </details>
