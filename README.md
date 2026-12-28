@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="#build">Build from source</a> ·
   <a href="https://cord.plus/">Website</a> ·
+  <a href="#build">Build from source</a> ·
   <a href="LICENSE">License</a>
 </p>
 
