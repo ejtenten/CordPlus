@@ -14,6 +14,8 @@ internal sealed class PluginWindow : Window
     readonly PluginSession session;
     readonly Border root;
     TextBox sourceCode;
+    CommunityPlugin panelOwner;
+    StackPanel panel;
     readonly StackPanel body, actions;
     readonly TextBlock heading, notice;
     readonly ScrollViewer scroll;
@@ -52,6 +54,8 @@ internal sealed class PluginWindow : Window
     }
 
     void Page(string title) {
+        panelOwner = null;
+        panel = null;
         if (sourceCode != null) {
             sourceCode = null;
             root.Width = 444;
@@ -236,30 +240,93 @@ internal sealed class PluginWindow : Window
     void Review(CommunityPlugin p, Action back) {
         Page(p.Name);
         Details(p, () => Review(p,back));
+        var previous = session.Find(p.Id);
+        bool replaceUnreadable = previous == null && session.HasRecord(p);
         Section("Permissions");
-        Label(body, "Remove link parameters", true);
-        Label(body, "Can read domains and parameter names in outgoing links. Parameter values and the rest of the message stay private.");
+        foreach (var grant in p.Grants) {
+            bool added = previous != null && !previous.Allows(grant);
+            Label(body,(added ? "New permission - " : "") + grant,true);
+            if (added) ((TextBlock)body.Children[body.Children.Count-1]).Foreground = Ink("#F6C363");
+            Label(body,CommunityPlugin.Access[grant]);
+        }
         Section("Source");
         Label(body,p.Source);
-        var previous = session.Find(p.Id);
         if (previous != null) Label(body, "Replaces " + previous.Name + " v" + previous.Version +
             " by " + previous.Author + " from " + previous.Source + ".");
+        if (replaceUnreadable)
+            Label(body,"A saved copy with this ID could not be loaded. Replacing it resets its settings.",true);
         Label(body, "Installation tests the plugin in isolation and leaves it switched off.");
-        ButtonFor(Footer(back), previous == null ? "Install" : "Replace Plugin", () => {
-            session.Install(p, previous);
+        ButtonFor(Footer(back), previous == null && !replaceUnreadable ? "Install" : "Replace Plugin", () => {
+            session.Install(p, previous, replaceUnreadable);
             Close();
         }, true);
+    }
+
+    internal void RefreshPanel(CommunityPlugin p) {
+        if (closed || panelOwner != p || panel == null) return;
+        panel.Children.Clear();
+        var frame = session.Panel(p);
+        if (frame == null) {
+            Label(panel,"Enable this plugin to use its panel.");
+            return;
+        }
+        foreach (var row in frame.Rows) {
+            Label(panel,row.Text,true);
+            if (row.Progress < 0) continue;
+            var track = new Grid { Margin = new Thickness(0,2,0,10), Height = 6 };
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(row.Progress,GridUnitType.Star) });
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100-row.Progress,GridUnitType.Star) });
+            var bar = new Border { Background = Ink("#414249"), CornerRadius = new CornerRadius(3) };
+            Grid.SetColumnSpan(bar,2);
+            track.Children.Add(bar);
+            track.Children.Add(new Border { Background = Ink("#7983F5"), CornerRadius = new CornerRadius(3) });
+            panel.Children.Add(track);
+        }
+        var buttons = new WrapPanel();
+        for (int i = 0; i < frame.Actions.Count; i++) {
+            int index = i;
+            var button = ButtonFor(buttons,frame.Actions[i],() => session.Click(p,index),i == 0);
+            button.Margin = new Thickness(0,5,8,2);
+        }
+        panel.Children.Add(buttons);
     }
 
     void Settings(CommunityPlugin p) {
         Page(p.Name);
         Details(p, () => Settings(p));
+        if (p.Allows("ui.panel")) {
+            Section("Plugin panel");
+            panelOwner = p;
+            panel = new StackPanel();
+            body.Children.Add(new Border { Background = Ink("#1E1E23"), Padding = new Thickness(12),
+                CornerRadius = new CornerRadius(8), Child = panel });
+            RefreshPanel(p);
+        }
         var boxes = new Dictionary<string,CheckBox>();
+        var sliders = new Dictionary<string,Slider>();
         if (p.Labels.Count != 0) Section("General");
         foreach (var pair in p.Labels) {
+            int[] range;
+            if (p.Ranges.TryGetValue(pair.Key,out range)) {
+                var slider = new Slider { Minimum = range[0], Maximum = range[1], Value = p.Numbers[pair.Key],
+                    TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0,4,0,12) };
+                string title = pair.Value + "  ·  ";
+                var caption = new TextBlock { Text = title + slider.Value, FontWeight = FontWeights.SemiBold };
+                slider.ValueChanged += (s,e) => caption.Text = title + slider.Value;
+                System.Windows.Automation.AutomationProperties.SetName(slider,pair.Value);
+                sliders.Add(pair.Key,slider);
+                body.Children.Add(caption);
+                body.Children.Add(slider);
+                continue;
+            }
             var box = new CheckBox { Content = pair.Value, IsChecked = p.Settings[pair.Key] };
             body.Children.Add(box);
             boxes.Add(pair.Key, box);
+        }
+        Section("Permissions");
+        foreach (var grant in p.Grants) {
+            Label(body,grant,true);
+            Label(body,CommunityPlugin.Access[grant]);
         }
         Section("Plugin");
         Row("Update plugin", "Check GitHub for a newer version.", "Update", () => Update(p, true));
@@ -271,20 +338,23 @@ internal sealed class PluginWindow : Window
                 Close();
             }).Background = Ink("#CD2B39");
         }, false, true);
-        if (boxes.Count != 0) {
+        if (boxes.Count + sliders.Count != 0) {
             ButtonFor(actions, "Done", Close, true);
             var save = ButtonFor(actions, "Save Changes", () => {
                 var choices = new Dictionary<string,bool>();
                 foreach (var pair in boxes) choices.Add(pair.Key, pair.Value.IsChecked == true);
-                session.Configure(p, choices);
+                var numbers = new Dictionary<string,int>();
+                foreach (var pair in sliders) numbers.Add(pair.Key,(int)pair.Value.Value);
+                session.Configure(p, choices, numbers);
                 Close();
             }, true);
             save.Visibility = Visibility.Collapsed;
-            foreach (var box in boxes.Values)
-                box.Click += (s,e) => {
-                    actions.Children[0].Visibility = Visibility.Collapsed;
-                    save.Visibility = Visibility.Visible;
-                };
+            Action changed = () => {
+                actions.Children[0].Visibility = Visibility.Collapsed;
+                save.Visibility = Visibility.Visible;
+            };
+            foreach (var box in boxes.Values) box.Click += (s,e) => changed();
+            foreach (var slider in sliders.Values) slider.ValueChanged += (s,e) => changed();
         } else ButtonFor(actions, "Done", Close, true);
     }
 }

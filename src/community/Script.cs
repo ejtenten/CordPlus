@@ -7,14 +7,27 @@ using System.Threading;
 using System.Threading.Tasks;
 
 // One private process tree per enabled plugin. No CLR or Discord objects
-// are bound into JavaScript. Only verified ASCII names cross this boundary.
+// are bound into JavaScript. The host chooses each event and all payloads.
 internal sealed class CommunityScript : IDisposable
 {
     readonly Process process;
     readonly string file;
     readonly BinaryWriter input;
+    readonly BinaryReader replies;
+    readonly object gate = new object();
+    readonly CommunityPlugin plugin;
+    static readonly UnicodeEncoding Utf16 = new UnicodeEncoding(false,false,true);
+    internal bool UsesLinks { get { return plugin.UsesLinks; } }
+    internal PluginFrame Frame;
+    internal int WindowState, PluginCount;
+    internal int PendingAction = -1;
+    internal long NextTick, LastSave;
+    internal bool Busy, Dirty;
+    internal int Linked;
+    bool faulted, disposed;
 
-    internal CommunityScript(string directory, CommunityPlugin plugin) {
+    internal CommunityScript(string directory, CommunityPlugin plugin, long seconds = 0, int window = 0, int count = 0) {
+        this.plugin = plugin;
         file = Path.Combine(directory, "host-" + Guid.NewGuid().ToString("N") + ".exe");
         Phoenix.Regular(directory);
         try {
@@ -26,76 +39,95 @@ internal sealed class CommunityScript : IDisposable
                 RedirectStandardOutput = true, WorkingDirectory = Environment.SystemDirectory
             });
             input = new BinaryWriter(process.StandardInput.BaseStream);
+            replies = new BinaryReader(process.StandardOutput.BaseStream);
+            using (var stream = typeof(CommunityScript).Assembly.GetManifestResourceStream("CordPlus.Runtime"))
+            using (var reader = new StreamReader(stream,CommunityPlugin.Utf8))
+                if (Exchange("'use strict';\n" + reader.ReadToEnd() + "\n'1'",3000) != "1")
+                    throw new InvalidDataException();
+
             var settings = new StringBuilder();
             foreach (var item in plugin.Settings)
                 settings.Append("'").Append(item.Key).Append("':").Append(item.Value ? "true," : "false,");
-            // Plugin metadata is parsed before the user approves installation.
-            // Any script output, including a forged mask, is treated as untrusted.
-            string init = @"'use strict';
-var runLink = (function() {
-    var callback, settings = {" + settings + @"};
-    var api = Object.freeze({
-        settings: {get: function(key) { return settings[key] === true; }},
-        links: {beforeSend: function(fn) {
-            if (callback || typeof fn !== 'function') throw Error('Expected one listener');
-            callback = fn;
-        }}
-    });
-    (function(api) {
-" + plugin.Code + @"
-    })(api);
-    if (!callback) throw Error('Missing listener');
-    return function(domain, keys) {
-        var deleted = Object.create(null);
-        callback({
-            domain: domain,
-            matchesDomain: function(s) {
-                return s === domain || domain.slice(-s.length - 1) === '.' + s;
-            },
-            params: {
-                keys: function() { return keys.slice(); },
-                remove: function(name) { deleted[name] = true; }
-            }
-        });
-        return keys.map(function(k) { return deleted[k] ? '1' : '0'; }).join('');
-    };
-})();
-'1'";
-            if (Exchange(init, 3000, 1) != "1") throw new InvalidDataException();
+            if (plugin.Numbers != null)
+                foreach (var item in plugin.Numbers)
+                    settings.Append("'").Append(item.Key).Append("':").Append(item.Value).Append(",");
+            var storage = new StringBuilder();
+            if (plugin.Storage != null)
+                foreach (var item in plugin.Storage) {
+                    PluginFrame.ValidateValue(item.Key,item.Value);
+                    storage.Append("'").Append(item.Key).Append("':'")
+                        .Append(item.Value.Replace("\\","\\\\").Replace("'","\\'")).Append("',");
+                }
+            string version = plugin.Allows("client.info") ? Phoenix.Label(Phoenix.VersionNumber) : "";
+            string init = "'use strict'; var instance = createPlugin(['" +
+                String.Join("','",plugin.Grants) + "'],{" + settings + "},{" + storage + "},'" +
+                version + "',function(api,definePlugin){\n" + plugin.Code + "\n});\n'1'";
+            if (Exchange(init,3000) != "1") throw new InvalidDataException();
+            Frame = Dispatch("start",0,seconds,window,count);
+            WindowState = window;
+            PluginCount = count;
         } catch { Dispose(); throw; }
     }
 
-    string Exchange(string code, int timeout, int count) {
-        var task = Task.Run(() => {
-            byte[] data = Encoding.Unicode.GetBytes(code);
-            input.Write(code.Length);
-            input.Write(data);
-            input.Flush();
-            char[] bits = new char[count];
-            for (int i = 0; i < count; ++i) {
-                int bit = process.StandardOutput.Read();
-                if (bit != '0' && bit != '1') throw new InvalidDataException("Invalid plugin result.");
-                bits[i] = (char)bit;
+    string Exchange(string code, int timeout) {
+        lock (gate) {
+            if (faulted || disposed || code.Length > 80000) throw new InvalidDataException();
+            var task = Task.Run(() => {
+                byte[] data = Utf16.GetBytes(code);
+                input.Write(code.Length);
+                input.Write(data);
+                input.Flush();
+                int length = replies.ReadInt32();
+                if (length < 2 || length > 8192 || (length & 1) != 0) throw new InvalidDataException();
+                var bytes = replies.ReadBytes(length);
+                if (bytes.Length != length) throw new EndOfStreamException();
+                return Utf16.GetString(bytes);
+            });
+            try {
+                if (!task.Wait(timeout)) throw new TimeoutException("Plugin did not respond.");
+                return task.Result;
+            } catch {
+                faulted = true;
+                throw;
             }
-            if (process.StandardOutput.Read() != '\n') throw new InvalidDataException();
-            return new string(bits);
-        });
-        if (!task.Wait(timeout)) throw new TimeoutException("Plugin did not respond.");
-        return task.Result;
+        }
     }
 
-    internal ulong Filter(string[] parts) {
-        if (parts.Length < 2 || parts.Length > 65) return 0;
+    long Elapsed(long seconds) { return plugin.Allows("client.info") ? seconds : 0; }
+
+    internal PluginFrame Dispatch(string kind, int index, long seconds, int window, int count) {
+        if (kind == "action" && (!plugin.Allows("ui.actions") || index < 0 || index >= Frame.Actions.Count))
+            throw new InvalidDataException();
+        if (kind == "tick" && !plugin.Allows("timers")) throw new InvalidDataException();
+        // Omit observations even if a script replaces instance.dispatch entirely.
+        string call = "instance.dispatch('" + kind + "'," + index + "," + Elapsed(seconds) + "," +
+            (plugin.Allows("client.window") ? window : -1) + "," +
+            (plugin.Allows("client.pluginCount") ? count : -1) + ")";
+        var next = PluginFrame.Read(plugin,Exchange(call,kind == "start" ? 1000 : 80));
+        return next;
+    }
+
+    internal ulong Filter(string[] parts, long seconds = 0) {
+        if (!UsesLinks || parts.Length < 2 || parts.Length > 65) return 0;
         foreach (string part in parts)
             if (!Regex.IsMatch(part, @"\A[a-z0-9._~-]+\z")) return 0;
-        string code = "runLink('" + parts[0] + "',['" + String.Join("','", parts, 1, parts.Length-1) + "'])";
-        string bits = Exchange(code, 50, parts.Length - 1);
+        string code = "instance.link('" + parts[0] + "',['" + String.Join("','", parts, 1, parts.Length-1)
+            + "']," + Elapsed(seconds) + ")";
+        string bits = Exchange(code,50);
+        if (bits.Length != parts.Length - 1 || !Regex.IsMatch(bits,@"\A[01]+\z")) throw new InvalidDataException();
         ulong result = 0;
         for (int i = 0; i < bits.Length; ++i) if (bits[i] == '1') result |= 1UL << i;
+        if (result != 0 && !plugin.Allows("links.removeParams")) throw new InvalidDataException();
+        if (plugin.Storage != null || plugin.Allows("ui.panel") || plugin.Allows("timers"))
+            Interlocked.Exchange(ref Linked,1);
         return result;
     }
 
     public void Dispose() {
+        lock (gate) {
+            if (disposed) return;
+            disposed = true;
+        }
         if (process != null) {
             try {
                 if (!process.HasExited) {
@@ -107,6 +139,8 @@ var runLink = (function() {
                 }
             } catch (InvalidOperationException) {}
             catch (System.ComponentModel.Win32Exception) {}
+            if (input != null) input.Dispose();
+            if (replies != null) replies.Dispose();
             process.Dispose();
         }
         // Windows may keep the image mapped briefly after an abnormal exit.

@@ -8,6 +8,16 @@ import unicodedata
 
 root = Path(__file__).resolve().parents[1] / "community-plugins"
 target = root / "catalog.json"
+permissions = {"links.removeParams", "links.inspect", "ui.panel", "ui.actions",
+               "timers", "storage.local", "client.info", "client.window", "client.pluginCount"}
+
+
+def valid_access(value):
+    names = value.split(",")
+    grants = set(names)
+    return (len(grants) == len(names) and grants <= permissions
+            and ("ui.actions" not in grants or "ui.panel" in grants)
+            and not {"links.inspect", "links.removeParams"} <= grants)
 
 
 def header_value(value):
@@ -37,8 +47,13 @@ def catalog():
             key, _, value = line[4:].partition(" ")
             if not header_value(value):
                 raise ValueError(f"Invalid @{key} in {path}")
-            if key == "setting":
-                option = re.fullmatch(r"([a-z][a-z0-9_]{0,30}) (true|false) (.{1,55})", value)
+            if key in {"setting", "range"}:
+                if key == "range":
+                    option = re.fullmatch(r"([a-z][a-z0-9_]{0,30}) ([0-9]{1,5}) ([0-9]{1,5}) ([0-9]{1,5}) (.{1,55})", value)
+                    if option and (int(option[2]) >= int(option[3]) or not int(option[2]) <= int(option[4]) <= int(option[3])):
+                        raise ValueError(f"Invalid range in {path}")
+                else:
+                    option = re.fullmatch(r"([a-z][a-z0-9_]{0,30}) (true|false) (.{1,55})", value)
                 if not option or option[1] in settings or len(settings) >= 8:
                     raise ValueError(f"Invalid or duplicate setting in {path}")
                 settings.add(option[1])
@@ -46,14 +61,14 @@ def catalog():
             if key in fields:
                 raise ValueError(f"Duplicate metadata in {path}")
             fields[key] = value
-        if set(fields) != {"name", "id", "author", "version", "description", "permissions", "api"}:
+        if set(fields) != {"name", "id", "author", "version", "description", "permissions"}:
             raise ValueError(f"Invalid metadata: {path}")
         key = fields["id"]
         name, description = fields["name"], fields["description"]
         if (not re.fullmatch(r"[^\W_][\w .-]{0,35}", name) or len(name.encode()) >= 64
                 or len(fields["author"]) > 40 or len(description) > 150 or len(description.encode()) >= 192):
             raise ValueError(f"Invalid name, author or description in {path}")
-        if (key in found or fields["api"] != "1" or fields["permissions"] != "links.removeParams"
+        if (key in found or not valid_access(fields["permissions"])
                 or not re.fullmatch("[a-z][a-z0-9_]{1,39}", key)
                 or not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", fields["version"])):
             raise ValueError(f"Duplicate ID or unsupported plugin: {path}")

@@ -1,9 +1,8 @@
 // @id clear_links
 // @name ClearLinks
 // @author ejten
-// @version 1.0.0
+// @version 1.1.0
 // @description Remove tracking parameters from outgoing links.
-// @api 1
 // @permissions links.removeParams
 // @setting amazon true Remove Amazon referral tags
 // @setting youtube true Remove YouTube share IDs
@@ -31,7 +30,7 @@ const sites = {
 const amazon = ["amazon.pl", "amazon.com", "amazon.de", "amazon.co.uk", "amazon.fr",
                 "amazon.es", "amazon.it", "amazon.ca", "amazon.co.jp", "amazon.com.au"];
 
-api.links.beforeSend(function (link) {
+function cleanLink(link) {
     const remove = link.params.remove;
     common.forEach(remove);
 
@@ -43,11 +42,15 @@ api.links.beforeSend(function (link) {
         if (link.matchesDomain(domain)) sites[domain].forEach(remove);
     }
 
-    if (api.settings.get("amazon") && amazon.some(link.matchesDomain)) {
+    if (api.settings.amazon && amazon.some(link.matchesDomain)) {
         ["tag", "ref", "linkcode"].forEach(remove);
     }
 
-    if (api.settings.get("youtube") && (link.matchesDomain("youtube.com") || link.matchesDomain("youtu.be"))) {
+    if (api.settings.youtube && (link.matchesDomain("youtube.com") || link.matchesDomain("youtu.be"))) {
         remove("si");
     }
+}
+
+definePlugin({
+    onBeforeLinkSend: cleanLink
 });

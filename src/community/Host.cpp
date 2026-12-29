@@ -10,7 +10,7 @@
 
 // The supervisor has no JS engine. Only the capability-free AppContainer
 // child parses scripts. Its sole protocol is a framed UTF-16 request and a
-// bounded ASCII bit string, never a command or a native pointer.
+// bounded UTF-16 reply. The parent validates every field against the grants.
 static bool readAll(void* data, DWORD size) {
     auto p = static_cast<BYTE*>(data);
     while (size) {
@@ -50,16 +50,11 @@ static int runScript() {
         const wchar_t* text;
         size_t count;
         if (JsRunScript(script.c_str(), ++sequence, L"community.js", &result) ||
-            JsStringToPointer(result, &text, &count) || !count || count > 64) return 25;
-        char reply[65];
-        for (size_t i = 0; i < count; ++i) {
-            if (text[i] != '1' && text[i] != '0') return 26;
-            reply[i] = char(text[i]);
-        }
-        reply[count] = '\n';
-        DWORD sent;
-        if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), reply, DWORD(count+1), &sent, nullptr) ||
-            sent != count+1) return 27;
+            JsStringToPointer(result, &text, &count) || !count || count > 4096) return 25;
+        DWORD sent, bytes = DWORD(count * sizeof(wchar_t));
+        HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (!WriteFile(output, &bytes, sizeof(bytes), &sent, nullptr) || sent != sizeof(bytes) ||
+            !WriteFile(output, text, bytes, &sent, nullptr) || sent != bytes) return 27;
     }
     return 0;
 }

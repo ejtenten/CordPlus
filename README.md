@@ -66,9 +66,11 @@ The build creates `CordPlus-0_7_2.exe` next to the script and leaves your Discor
 
 ## Custom plugins
 
-Custom plugins are JavaScript files that run in isolation. For example, [ClearLinks](community-plugins/clear-links/ClearLinks.plugin.js) removes tracking parameters from links before you send them.
+Write your own JavaScript with `definePlugin()`. Start with [ClearLinks](community-plugins/clear-links/ClearLinks.plugin.js), follow the [quick start](community-plugins/README.md) or browse the [Plugin API documentation](https://cord.plus/plugins/api/).
 
 Open **Plugins** and scroll to **Community Plugins** to browse the library. To import a local `.plugin.js` file or a direct HTTPS link, choose **Custom Plugins → + Add Plugin**.
+
+<sub>Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.</sub>
 
 ---
 

@@ -24,6 +24,11 @@ internal sealed class PluginSession : IDisposable
     const long CheckIntervalMs = 5 * 60 * 1000, RetryIntervalMs = 30000;
     readonly LibraryClient catalog;
     readonly Func<long> clock;
+    readonly Stopwatch elapsed = Stopwatch.StartNew();
+    long nextEvents;
+    int windowState;
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
     long lastCheck = -CheckIntervalMs;
     LibraryItem[] published;
     Task<LibraryItem[]> pendingCatalog;
@@ -88,7 +93,7 @@ internal sealed class PluginSession : IDisposable
                     try {
                         var p = CommunityPlugin.Load(file);
                         int index = Publish(p);
-                        if (p.Enabled && !linksUnavailable) Enable(index, true);
+                        if (p.Enabled && !Blocked(p)) Enable(index, true);
                     } catch (Exception) { Error(); }
                 }
             }
@@ -107,6 +112,10 @@ internal sealed class PluginSession : IDisposable
                 try {
                     if (window != null) FitWindow();
                     if (catalog != null) PollCatalog();
+                    if (elapsed.ElapsedMilliseconds >= nextEvents) {
+                        nextEvents = elapsed.ElapsedMilliseconds + 1000;
+                        PollEvents();
+                    }
                 } catch (Exception) { Error(); }
                 int command = view.ReadInt32(Base+4);
                 if (command == view.ReadInt32(Base+8)) return;
@@ -124,7 +133,15 @@ internal sealed class PluginSession : IDisposable
             stop.Set();
             if (worker != null && worker.IsAlive) worker.Join();
             view.Write(Base, 0);
-            foreach (var script in scripts) if (script != null) script.Dispose();
+            for (int i = 0; i < Slots; ++i) {
+                var script = scripts[i];
+                if (script == null) continue;
+                try {
+                    Finish(i);
+                    if (script.Dirty) plugins[i].Save(directory,true);
+                } catch (Exception) {}
+                script.Dispose();
+            }
         }
     }
 
@@ -256,7 +273,7 @@ internal sealed class PluginSession : IDisposable
             dialog.Activate();
         } else if (action >= 576 && plugins[i] != null) {
             if (action < 640) {
-                if (!failed[i] && !linksUnavailable) Enable(i, value);
+                if (!failed[i] && !Blocked(plugins[i])) Enable(i, value);
             }
             else {
                 bool was = plugins[i].Favorite;
@@ -291,23 +308,138 @@ internal sealed class PluginSession : IDisposable
         var p = plugins[i];
         Thread.MemoryBarrier();
         // Keep the user's choice on disk across a temporarily unavailable API.
-        int state = linksUnavailable ? 16 : failed[i] ? 8 : scripts[i] != null ? 2 : 0;
+        int state = p != null && Blocked(p) ? 16 : failed[i] ? 8 : scripts[i] != null ? 2 : 0;
         view.Write(Cards + 384*i, p == null ? 0 : 1 | state | (p.Favorite ? 4 : 0) | (updates[i] ? 32 : 0));
     }
 
     void Flags(int i) {
         CardFlags(i);
-        view.Write(Base, Array.Exists(scripts, s => s != null) ? 1 : 0);
+        view.Write(Base, Array.Exists(scripts, s => s != null && s.UsesLinks) ? 1 : 0);
         Refresh();
+    }
+
+    long Seconds { get { return elapsed.ElapsedMilliseconds / 1000; } }
+    bool Blocked(CommunityPlugin p) { return linksUnavailable && p.UsesLinks; }
+    int ActiveCount() {
+        int count = 0;
+        foreach (var script in scripts) if (script != null) ++count;
+        return count;
+    }
+
+    IntPtr discordWindow;
+    int ReadWindow() {
+        try {
+            if (discordWindow == IntPtr.Zero || !IsWindowVisible(discordWindow))
+                using (var process = Process.GetProcessById(pid)) discordWindow = process.MainWindowHandle;
+            if (discordWindow == IntPtr.Zero) return 0;
+            if (IsIconic(discordWindow)) return 2;
+            var foreground = GetForegroundWindow();
+            return foreground == discordWindow || (window != null &&
+                foreground == new WindowInteropHelper(window).Handle) ? 1 : 0;
+        } catch (ArgumentException) { return 0; }
+        catch (InvalidOperationException) { return 0; }
+    }
+
+    // Sample at most once per second and only for a subscribed plugin.
+    // Neither the foreground window handle nor its title is sent to scripts.
+    void PollEvents() {
+        int count = ActiveCount();
+        bool sampled = false;
+        for (int i = 0; i < Slots; ++i) {
+            var s = scripts[i];
+            var p = plugins[i];
+            if (s == null || s.Busy) continue;
+            if (p.Allows("client.window") && !sampled) {
+                windowState = ReadWindow();
+                sampled = true;
+            }
+            if (s.Dirty && Seconds - s.LastSave >= 30) {
+                s.LastSave = Seconds;
+                try { p.Save(directory,true); s.Dirty = false; }
+                catch (Exception) { Error(); }
+            }
+            bool tick = s.Frame.Interval > 0 && Seconds >= s.NextTick;
+            bool refresh = Interlocked.Exchange(ref s.Linked,0) != 0 ||
+                (p.Allows("client.window") && s.WindowState != windowState) ||
+                (p.Allows("client.pluginCount") && s.PluginCount != count);
+            if (tick || refresh) RunEvent(i,tick ? "tick" : "refresh",0,count);
+        }
+    }
+
+    internal PluginFrame Panel(CommunityPlugin p) {
+        int i = Array.IndexOf(plugins,p);
+        return i < 0 || scripts[i] == null ? null : scripts[i].Frame;
+    }
+
+    internal void Click(CommunityPlugin p, int index) {
+        int i = Array.IndexOf(plugins,p);
+        if (i < 0 || scripts[i] == null || !p.Allows("ui.actions")) return;
+        if (scripts[i].Busy) { scripts[i].PendingAction = index; return; }
+        RunEvent(i,"action",index,ActiveCount());
+    }
+
+    static void ApplyFrame(CommunityPlugin p, CommunityScript s, PluginFrame frame) {
+        s.Frame = frame;
+        if (p.Storage == null) return;
+        bool changed = frame.Values.Count != p.Storage.Count;
+        foreach (var pair in frame.Values) {
+            string value;
+            if (!p.Storage.TryGetValue(pair.Key,out value) || value != pair.Value) changed = true;
+        }
+        if (changed) {
+            p.Storage = frame.Values;
+            s.Dirty = true;
+        }
+    }
+
+    async void RunEvent(int i, string kind, int index, int count) {
+        var s = scripts[i];
+        var p = plugins[i];
+        s.Busy = true;
+        s.WindowState = windowState;
+        s.PluginCount = count;
+        if (kind == "tick") s.NextTick = Seconds + s.Frame.Interval;
+        try {
+            var nextFrame = await Task.Run(() => s.Dispatch(kind,index,Seconds,s.WindowState,count));
+            if (scripts[i] != s || stop.WaitOne(0)) return;
+            bool redraw = s.Frame.Raw != nextFrame.Raw;
+            if (nextFrame.Interval != s.Frame.Interval) s.NextTick = Seconds + nextFrame.Interval;
+            ApplyFrame(p,s,nextFrame);
+            if (redraw && window != null) window.RefreshPanel(p);
+        } catch (Exception) {
+            if (scripts[i] != s || stop.WaitOne(0)) return;
+            failed[i] = true;
+            Enable(i,false);
+            if (window != null) window.RefreshPanel(p);
+            return;
+        } finally { s.Busy = false; }
+        if (s.PendingAction >= 0) {
+            int pending = s.PendingAction;
+            s.PendingAction = -1;
+            Click(p,pending);
+        }
+    }
+
+    void Finish(int i) {
+        var s = scripts[i];
+        if (s == null) return;
+        try {
+            ApplyFrame(plugins[i],s,s.Dispatch("stop",0,Seconds,windowState,ActiveCount()));
+        } catch (Exception) { failed[i] = true; }
     }
 
     void Enable(int index, bool enabled) {
         var p = plugins[index];
         CommunityScript fresh = null;
-        if (enabled && !linksUnavailable && !failed[index]) {
-            if (scripts[index] == null && Array.FindAll(scripts, s => s != null).Length >= 8)
+        if (enabled && !Blocked(p) && !failed[index]) {
+            if (scripts[index] == null && ActiveCount() >= 8)
                 throw new InvalidOperationException("Up to eight community plugins can run at once.");
-            try { fresh = new CommunityScript(directory, p); }
+            try {
+                if (p.Allows("client.window")) windowState = ReadWindow();
+                fresh = new CommunityScript(directory, p, Seconds, windowState, ActiveCount() + (scripts[index] == null ? 1 : 0));
+                fresh.NextTick = Seconds + fresh.Frame.Interval;
+                fresh.LastSave = Seconds;
+            }
             catch {
                 if (scripts[index] != null) throw;
                 failed[index] = true;
@@ -315,12 +447,15 @@ internal sealed class PluginSession : IDisposable
                 return;
             }
         }
+        if (!enabled && !failed[index]) Finish(index);
         bool was = p.Enabled;
+        var oldStorage = p.Storage;
+        if (fresh != null && p.Storage != null) p.Storage = fresh.Frame.Values;
         p.Enabled = enabled;
         try { p.Save(directory, true); }
         catch {
             if (fresh != null) fresh.Dispose();
-            if (enabled) { p.Enabled = was; throw; }
+            if (enabled) { p.Enabled = was; p.Storage = oldStorage; throw; }
             Error();
         }
         var previous = Interlocked.Exchange(ref scripts[index], fresh);
@@ -333,7 +468,11 @@ internal sealed class PluginSession : IDisposable
         return Array.Find(plugins, p => p != null && p.Id == id);
     }
 
-    internal void Install(CommunityPlugin p, CommunityPlugin previous) {
+    internal bool HasRecord(CommunityPlugin p) {
+        return File.Exists(p.FileName(directory));
+    }
+
+    internal void Install(CommunityPlugin p, CommunityPlugin previous, bool replaceUnreadable = false) {
         if (next >= Slots) throw new InvalidOperationException("No free slots. Remove unused plugins and restart Discord.");
         if (Find(p.Id) != previous || (previous != null && p.Id != previous.Id))
             throw new InvalidOperationException("This plugin ID is already in use or does not match.");
@@ -341,24 +480,25 @@ internal sealed class PluginSession : IDisposable
         Phoenix.Regular(directory);
         if (previous != null) {
             p.Favorite = previous.Favorite;
-            foreach (var pair in previous.Settings)
-                if (p.Labels.ContainsKey(pair.Key)) p.Settings[pair.Key] = pair.Value;
+            p.Restore(previous);
         }
         using (var test = new CommunityScript(directory, p))
-            test.Filter(new[]{"example.com","utm_source"});
+            if (test.UsesLinks) test.Filter(new[]{"example.com","utm_source"});
         p.Enabled = false;
-        p.Save(directory, previous != null);
+        p.Save(directory, previous != null || replaceUnreadable);
         if (previous != null) Retire(previous);
         Publish(p);
         LibraryStatus();
         Refresh();
     }
 
-    internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices) {
+    internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices, Dictionary<string,int> numbers) {
         var old = p.Settings;
+        var oldNumbers = p.Numbers;
         p.Settings = choices;
+        p.Numbers = numbers;
         try { Enable(Array.IndexOf(plugins, p), p.Enabled); }
-        catch { p.Settings = old; throw; }
+        catch { p.Settings = old; p.Numbers = oldNumbers; throw; }
     }
 
     void Retire(CommunityPlugin p) {
@@ -393,8 +533,8 @@ internal sealed class PluginSession : IDisposable
         ulong mask = 0;
         for (int i = 0; i < Slots; ++i) {
             var script = Volatile.Read(ref scripts[i]);
-            if (script == null) continue;
-            try { mask |= script.Filter(parts); }
+            if (script == null || !script.UsesLinks) continue;
+            try { mask |= script.Filter(parts,Seconds); }
             catch (Exception) {
                 int index = i;
                 dispatcher.BeginInvoke(new Action(() => {

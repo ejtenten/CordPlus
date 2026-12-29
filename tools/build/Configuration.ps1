@@ -96,6 +96,8 @@ function Get-CompilationOptions([string]$Compiler) {
         '/resource:build\CommunityHost.exe,CordPlus.CommunityHost'
         '/resource:community-plugins\clear-links\ClearLinks.plugin.js,CordPlus.ClearLinks'
         '/resource:src\community\PluginWindow.xaml,CordPlus.PluginWindow'
+        '/resource:src\community\Runtime.js,CordPlus.Runtime'
+        'src\community\PluginFrame.cs'
         'src\community\Plugin.cs', 'src\community\Script.cs', 'src\community\PluginSession.cs'
         'src\community\PluginWindow.cs', 'src\community\Library.cs'
     )

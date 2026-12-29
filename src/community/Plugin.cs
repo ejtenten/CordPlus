@@ -19,8 +19,39 @@ internal sealed class CommunityPlugin
     [DataMember] internal bool Enabled;
     [DataMember] internal bool Favorite;
     [DataMember] internal Dictionary<string, bool> Settings;
-    internal string Id, Name, Author, Version, Description;
+    [DataMember(EmitDefaultValue=false)] internal Dictionary<string, string> Storage;
+    [DataMember(EmitDefaultValue=false)] internal Dictionary<string, int> Numbers;
+    internal string Id, Name, Author, Version, Description, Permissions;
     internal readonly Dictionary<string, string> Labels = new Dictionary<string, string>();
+    internal readonly Dictionary<string, int[]> Ranges = new Dictionary<string, int[]>();
+    internal string[] Grants;
+    internal bool Allows(string name) { return Array.IndexOf(Grants, name) >= 0; }
+    internal bool UsesLinks { get { return Allows("links.removeParams") || Allows("links.inspect"); } }
+
+    internal static readonly Dictionary<string,string> Access = new Dictionary<string,string> {
+        {"links.removeParams", "Read domains and parameter names in outgoing links and remove parameters."},
+        {"links.inspect", "Read domains and parameter names in outgoing links without changing them."},
+        {"ui.panel", "Show text and progress bars in this plugin's settings."},
+        {"ui.actions", "Add buttons in this plugin's panel and respond to clicks."},
+        {"storage.local", "Save up to 16 small values in this plugin's local record."},
+        {"timers", "Run a periodic callback while the plugin is on, at most once a second."},
+        {"client.info", "Read the CordPlus version and elapsed session time."},
+        {"client.window", "Know when Discord is focused, in the background or minimized."},
+        {"client.pluginCount", "Read the number of enabled community plugins, without their names."}
+    };
+
+    void CheckAccess() {
+        Grants = Permissions.Split(',');
+        var seen = new HashSet<string>();
+        foreach (var name in Grants)
+            if (!Access.ContainsKey(name) || !seen.Add(name))
+                throw new InvalidDataException("Unknown or duplicate permission.");
+        if (Allows("ui.actions") && !Allows("ui.panel"))
+            throw new InvalidDataException("Buttons require ui.panel.");
+        if (Allows("links.inspect") && Allows("links.removeParams"))
+            throw new InvalidDataException("Choose one link permission.");
+        if (Allows("storage.local")) Storage = new Dictionary<string,string>();
+    }
 
     static string Require(Dictionary<string,string> data, string key, string pattern) {
         string value;
@@ -41,7 +72,18 @@ internal sealed class CommunityPlugin
                 string[] parts = line.Substring(4).Split(new[]{' '}, 2);
                 if (parts.Length != 2 || !Regex.IsMatch(parts[1], @"\A[\p{L}\p{N}\p{P}\p{Sm} ]{1,160}\z"))
                     throw new InvalidDataException("Invalid plugin header.");
-                if (parts[0] == "setting") {
+                if (parts[0] == "range") {
+                    var range = Regex.Match(parts[1], @"\A([a-z][a-z0-9_]{0,30}) ([0-9]{1,5}) ([0-9]{1,5}) ([0-9]{1,5}) (.{1,55})\z");
+                    if (!range.Success || plugin.Labels.Count >= 8) throw new InvalidDataException("Invalid range.");
+                    string key = range.Groups[1].Value;
+                    int min = int.Parse(range.Groups[2].Value), max = int.Parse(range.Groups[3].Value);
+                    int initial = int.Parse(range.Groups[4].Value);
+                    if (min >= max || initial < min || initial > max) throw new InvalidDataException("Invalid range.");
+                    if (plugin.Numbers == null) plugin.Numbers = new Dictionary<string,int>();
+                    plugin.Numbers.Add(key,initial);
+                    plugin.Ranges.Add(key,new[]{min,max});
+                    plugin.Labels.Add(key,range.Groups[5].Value);
+                } else if (parts[0] == "setting") {
                     var setting = Regex.Match(parts[1], @"\A([a-z][a-z0-9_]{0,30}) (true|false) (.{1,55})\z");
                     if (!setting.Success || plugin.Labels.Count >= 8) throw new InvalidDataException("Invalid setting.");
                     string key = setting.Groups[1].Value;
@@ -55,8 +97,8 @@ internal sealed class CommunityPlugin
         plugin.Author = Require(fields, "author", @".{1,40}");
         plugin.Version = Require(fields, "version", @"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}");
         plugin.Description = Require(fields, "description", @".{1,150}");
-        Require(fields, "api", "1");
-        Require(fields, "permissions", @"links\.removeParams");
+        plugin.Permissions = Require(fields, "permissions", @"[a-zA-Z.,]+");
+        plugin.CheckAccess();
         if (fields.Count != 0 || Utf8.GetByteCount(plugin.Name) >= 64 || Utf8.GetByteCount(plugin.Description) >= 192)
             throw new InvalidDataException("Unknown header field or plugin text too long.");
         return plugin;
@@ -106,9 +148,28 @@ internal sealed class CommunityPlugin
             if (p.FileName(Path.GetDirectoryName(path)) != path) throw new InvalidDataException();
             p.Enabled = data.Enabled;
             p.Favorite = data.Favorite;
-            foreach (var pair in data.Settings)
-                if (p.Labels.ContainsKey(pair.Key)) p.Settings[pair.Key] = pair.Value;
+            p.Restore(data);
             return p;
+        }
+    }
+
+    internal void Restore(CommunityPlugin old) {
+        if (old.Settings != null)
+            foreach (var pair in old.Settings)
+                if (Settings.ContainsKey(pair.Key)) Settings[pair.Key] = pair.Value;
+        if (old.Numbers != null)
+            foreach (var pair in old.Numbers) {
+                int[] range;
+                if (Ranges.TryGetValue(pair.Key, out range) && pair.Value >= range[0] && pair.Value <= range[1])
+                    Numbers[pair.Key] = pair.Value;
+            }
+        if (Storage != null && old.Storage != null && Source == old.Source) {
+            if (old.Storage.Count > 16) throw new InvalidDataException("Storage limit exceeded.");
+            Storage.Clear();
+            foreach (var pair in old.Storage) {
+                PluginFrame.ValidateValue(pair.Key,pair.Value);
+                Storage.Add(pair.Key,pair.Value);
+            }
         }
     }
 

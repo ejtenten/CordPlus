@@ -3,11 +3,10 @@
     "id": "clear_links",
     "name": "ClearLinks",
     "author": "ejten",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Remove tracking parameters from outgoing links.",
-    "api": "1",
     "permissions": "links.removeParams",
     "path": "clear-links/ClearLinks.plugin.js",
-    "sha256": "766a2c85dfc2874acf2d74281f244a9b30294365c93d3bde5b58b20d5666ece4"
+    "sha256": "78cf9faaee495b4a348a6051969249e1753e72af622b9f7c7debaae497f84191"
   }
 ]
