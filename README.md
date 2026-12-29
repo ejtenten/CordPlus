@@ -70,7 +70,11 @@ Build a plugin in one JavaScript file. Follow the [Click Counter tutorial](https
 
 Open **Plugins → Community Plugins** to browse the library. Use **Custom Plugins → + Add Plugin** for a local `.plugin.js` file or a direct HTTPS link. Review the code, requested permissions and any external domains before installing. Use the gear to customize a plugin or transfer its settings as JSON.
 
+<<<<<<< HEAD
 The development client supports up to 256 installed plugins and 32 active at once. Each runs in a separate Windows AppContainer. Plugins can build interactive panels, register local commands and shortcuts, respond to visible Discord activity and request data from approved HTTPS hosts. Some events depend on the accessibility controls exposed by Phoenix.
+=======
+Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.
+>>>>>>> 481b5c11f9c0746835dfaaef65729354ff7431e8
 
 ---
 
