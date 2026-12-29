@@ -11,15 +11,17 @@ using System.Windows.Threading;
 
 // One STA owns the library, installation records and lifetime of each script.
 // Link requests have their own bounded path, independent of dialogs or HTTP.
-internal sealed class PluginSession : IDisposable
+internal sealed partial class PluginSession : IDisposable
 {
-    const int Base = BadgeView.Community, Cards = Base + 4136, Slots = 64;
+    const int Base = BadgeView.Community, Cards = Base + 4136, Slots = 256;
     readonly CommunityPlugin[] plugins = new CommunityPlugin[Slots];
     readonly CommunityScript[] scripts = new CommunityScript[Slots];
     readonly bool[] failed = new bool[Slots];
     readonly bool linksUnavailable;
     readonly LibraryItem[] library = new LibraryItem[BadgeView.LibrarySlots];
-    readonly LibraryItem[] assigned = new LibraryItem[BadgeView.LibrarySlots];
+    readonly Dictionary<Tuple<string,string,string,string,string,string,string>,int> assigned =
+        new Dictionary<Tuple<string,string,string,string,string,string,string>,int>();
+    int nextEntry;
     readonly bool[] updates = new bool[Slots];
     const long CheckIntervalMs = 5 * 60 * 1000, RetryIntervalMs = 30000;
     readonly LibraryClient catalog;
@@ -71,8 +73,53 @@ internal sealed class PluginSession : IDisposable
         ui.Start();
     }
 
+    const int ActiveLimit = 32;
+    static readonly ParallelOptions Startup = new ParallelOptions {
+        MaxDegreeOfParallelism = Math.Min(6, Math.Max(1, Environment.ProcessorCount / 2))
+    };
+
+    // Restore in directory order. Only the private JS hosts run concurrently.
+    // The dispatcher owns publication and the stored preference is already on disk.
+    void RestorePlugins() {
+        Phoenix.Regular(directory);
+        var pending = new List<int>();
+        bool needsWindow = false;
+        foreach (string file in Directory.EnumerateFiles(directory, "cordplus-community-*.json")) {
+            if (next == Slots || stop.WaitOne(0)) break;
+            try {
+                var p = CommunityPlugin.Load(file);
+                int slot = Publish(p,null,true);
+                if (!p.Enabled || p.UpdateOnly || Blocked(p)) continue;
+                if (pending.Count == ActiveLimit) { view.Write(Base+24,1); continue; }
+                needsWindow |= p.Allows("client.window");
+                pending.Add(slot);
+            } catch (Exception) { view.Write(Base+24,1); }
+        }
+        if (next == 0) return;
+        if (needsWindow) windowState = ReadWindow();
+        Parallel.For(0,pending.Count,Startup,order => {
+            if (stop.WaitOne(0)) return;
+            int slot = pending[order];
+            var plugin = plugins[slot];
+            try {
+                var script = new CommunityScript(directory,plugin,Seconds,windowState,order+1);
+                scripts[slot] = script;
+                plugin.Controls = script.Frame.Controls;
+                ApplyFrame(plugin,script,script.Frame);
+                script.NextTick = Seconds + script.Frame.Interval;
+                script.LastSave = Seconds;
+            } catch (Exception) { failed[slot] = true; }
+        });
+        for (int i = 0; i < next; i++) if (plugins[i] != null) CardFlags(i);
+        RefreshIntegrations();
+        view.Write(Base,Array.Exists(scripts,s => s != null && s.UsesLinks) ? 1 : 0);
+        Refresh();
+    }
+
     void Run() {
         dispatcher = Dispatcher.CurrentDispatcher;
+        feedSequence = view.ReadUInt32(BadgeView.Feed+4);
+        feedClick = view.ReadUInt32(BadgeView.Feed+36);
         Thread worker = null;
         try {
             view.Write(Base, 0);
@@ -86,17 +133,7 @@ internal sealed class PluginSession : IDisposable
                 if (view.ReadByte(Cards + i*384 + 4) != 0) next = i+1;
                 view.Write(Cards + i*384, 0);
             }
-            if (Directory.Exists(directory)) {
-                Phoenix.Regular(directory);
-                foreach (string file in Directory.EnumerateFiles(directory, "cordplus-community-*.json")) {
-                    if (next == Slots || stop.WaitOne(0)) break;
-                    try {
-                        var p = CommunityPlugin.Load(file);
-                        int index = Publish(p);
-                        if (p.Enabled && !p.UpdateOnly && !Blocked(p)) Enable(index, true);
-                    } catch (Exception) { Error(); }
-                }
-            }
+            if (Directory.Exists(directory)) RestorePlugins();
             if (!linksUnavailable) {
                 worker = new Thread(Serve) { IsBackground = true };
                 worker.Start();
@@ -111,6 +148,7 @@ internal sealed class PluginSession : IDisposable
                 }
                 try {
                     if (window != null) FitWindow();
+                    PollIntegrations();
                     if (catalog != null) PollCatalog();
                     if (elapsed.ElapsedMilliseconds >= nextEvents) {
                         nextEvents = elapsed.ElapsedMilliseconds + 1000;
@@ -120,7 +158,7 @@ internal sealed class PluginSession : IDisposable
                 int command = view.ReadInt32(Base+4);
                 if (command == view.ReadInt32(Base+8)) return;
                 bool failedCommand = false;
-                try { Handle(command & 1023, (command & 1024) != 0); }
+                try { Handle(command & 16383, (command & 16384) != 0); }
                 catch (Exception) { failedCommand = true; }
                 // Clear any optimistic star before asking the UI to show a save failure.
                 view.Write(Base+8, command);
@@ -131,17 +169,19 @@ internal sealed class PluginSession : IDisposable
         } catch (Exception) { Error(); }
         finally {
             stop.Set();
+            view.Write(BadgeView.Feed,0);
+            CloseSurfaces();
             if (worker != null && worker.IsAlive) worker.Join();
             view.Write(Base, 0);
-            for (int i = 0; i < Slots; ++i) {
+            Parallel.For(0,Slots,Startup,i => {
                 var script = scripts[i];
-                if (script == null) continue;
+                if (script == null) return;
                 try {
                     Finish(i);
                     if (script.Dirty) plugins[i].Save(directory,true);
                 } catch (Exception) {}
                 script.Dispose();
-            }
+            });
         }
     }
 
@@ -211,19 +251,18 @@ internal sealed class PluginSession : IDisposable
     internal void PublishLibrary(LibraryItem[] items, bool offline) {
         var current = new LibraryItem[library.Length];
         foreach (var item in items) {
-            int i = Array.FindIndex(assigned, old => old != null && old.id == item.id &&
-                old.sha256 == item.sha256 && old.path == item.path && old.name == item.name &&
-                old.version == item.version && old.author == item.author && old.description == item.description);
-            if (i < 0) {
-                for (i = 0; i < current.Length; ++i)
-                    if (view.ReadByte(Entry(i)+4) == 0) break;
-                if (i == current.Length) throw new InvalidOperationException("Restart Discord to reload the library.");
+            var key = Tuple.Create(item.id,item.sha256,item.path,item.name,item.version,item.author,item.description);
+            int i;
+            if (!assigned.TryGetValue(key,out i)) {
+                while (nextEntry < current.Length && view.ReadByte(Entry(nextEntry)+4) != 0) ++nextEntry;
+                if (nextEntry == current.Length) throw new InvalidOperationException("Restart Discord to reload the library.");
+                i = nextEntry++;
                 int entry = Entry(i);
                 Write(entry+4, item.name);
                 Write(entry+68, item.description);
                 Write(entry+260, item.author + "  ·  v" + item.version);
                 Write(entry+412, "cordplus-review-" + i);
-                assigned[i] = item;
+                assigned.Add(key,i);
             }
             current[i] = item;
         }
@@ -236,12 +275,18 @@ internal sealed class PluginSession : IDisposable
     void LibraryStatus() {
         Thread.MemoryBarrier();
         Array.Clear(updates, 0, updates.Length);
-        for (int i = 0; i < library.Length; ++i) {
+        var installed = new Dictionary<string,int>();
+        for (int i = 0; i < next; ++i)
+            if (plugins[i] != null) installed[plugins[i].Id] = i;
+        for (int i = 0; i < nextEntry; ++i) {
             var item = library[i];
-            var installed = item == null ? null : Find(item.id);
-            bool newer = installed != null && item.IsUpdateFor(installed);
-            if (newer) updates[Array.IndexOf(plugins, installed)] = true;
-            view.Write(Entry(i), item == null ? 0 : installed == null ? 1 : newer ? 2 : 3);
+            int slot;
+            int state = item == null ? 0 : 1;
+            if (item != null && installed.TryGetValue(item.id,out slot)) {
+                updates[slot] = item.IsUpdateFor(plugins[slot]);
+                state = updates[slot] ? 2 : 3;
+            }
+            view.Write(Entry(i), state);
         }
         for (int i = 0; i < Slots; ++i)
             if (plugins[i] != null) CardFlags(i);
@@ -254,11 +299,12 @@ internal sealed class PluginSession : IDisposable
     }
 
     void Handle(int action, bool value) {
-        int i = action & 63;
-        if (action == 512 || action >= 704) {
+        int i = action >= 1088 ? action - 1088 : action >= 832 ? action - 832 : action - 576;
+        if (action >= 1344 + library.Length) return;
+        if (action == 512 || action >= 1088) {
             if (window != null) { window.Activate(); return; }
-            var item = action >= 768 ? library[action-768] : null;
-            var plugin = action >= 704 && action < 768 ? plugins[i] : null;
+            var item = action >= 1344 ? library[action-1344] : null;
+            var plugin = action >= 1088 && action < 1344 ? plugins[i] : null;
             if (action != 512 && plugin == null && item == null) return;
             IntPtr owner;
             using (var client = Process.GetProcessById(pid)) owner = client.MainWindowHandle;
@@ -272,7 +318,7 @@ internal sealed class PluginSession : IDisposable
             window = dialog;
             dialog.Activate();
         } else if (action >= 576 && plugins[i] != null) {
-            if (action < 640) {
+            if (action < 832) {
                 if (!failed[i] && !Blocked(plugins[i])) Enable(i, value);
             }
             else {
@@ -291,7 +337,7 @@ internal sealed class PluginSession : IDisposable
         view.Write(offset + bytes.Length, (byte)0);
     }
 
-    int Publish(CommunityPlugin p, CommunityScript active = null) {
+    int Publish(CommunityPlugin p, CommunityScript active = null, bool restoring = false) {
         int i = next++, card = Cards + 384*i;
         plugins[i] = p;
         failed[i] = p.UpdateOnly;
@@ -302,7 +348,7 @@ internal sealed class PluginSession : IDisposable
         Write(card+288, "cordplus-tile-custom-" + i);
         Write(card+316, "cordplus-gear-custom-" + i);
         Write(card+344, "cordplus-star-custom-" + i);
-        Flags(i);
+        if (!restoring) Flags(i);
         return i;
     }
 
@@ -316,6 +362,7 @@ internal sealed class PluginSession : IDisposable
 
     void Flags(int i) {
         CardFlags(i);
+        RefreshIntegrations();
         view.Write(Base, Array.Exists(scripts, s => s != null && s.UsesLinks) ? 1 : 0);
         Refresh();
     }
@@ -382,7 +429,7 @@ internal sealed class PluginSession : IDisposable
 
     static void ApplyFrame(CommunityPlugin p, CommunityScript s, PluginFrame frame) {
         s.Frame = frame;
-        if (p.Storage == null) return;
+        if (p.Storage == null || ReferenceEquals(p.Storage,frame.Values)) return;
         bool changed = frame.Values.Count != p.Storage.Count;
         foreach (var pair in frame.Values) {
             string value;
@@ -394,7 +441,7 @@ internal sealed class PluginSession : IDisposable
         }
     }
 
-    async void RunEvent(int i, string kind, int index, int count) {
+    async void RunEvent(int i, string kind, int index, int count, string data = "") {
         var s = scripts[i];
         var p = plugins[i];
         s.Busy = true;
@@ -402,11 +449,18 @@ internal sealed class PluginSession : IDisposable
         s.PluginCount = count;
         if (kind == "tick") s.NextTick = Seconds + s.Frame.Interval;
         try {
-            var nextFrame = await Task.Run(() => s.Dispatch(kind,index,Seconds,s.WindowState,count));
+            var nextFrame = await Task.Run(() => s.Dispatch(kind,index,Seconds,s.WindowState,count,data));
             if (scripts[i] != s || stop.WaitOne(0)) return;
             bool redraw = s.Frame.Raw != nextFrame.Raw;
+            bool newBindings = !ReferenceEquals(s.Frame.Bindings,nextFrame.Bindings);
             if (nextFrame.Interval != s.Frame.Interval) s.NextTick = Seconds + nextFrame.Interval;
             ApplyFrame(p,s,nextFrame);
+            if (s.Frame.Requests.Count != 0) {
+                var requests = s.Frame.Requests.ToArray();
+                s.Frame.Requests.Clear();
+                ProcessRequests(i,s,requests);
+            }
+            if (newBindings) RefreshIntegrations();
             if (redraw && window != null) window.RefreshPanel(p);
         } catch (Exception) {
             if (scripts[i] != s || stop.WaitOne(0)) return;
@@ -415,7 +469,8 @@ internal sealed class PluginSession : IDisposable
             if (window != null) window.RefreshPanel(p);
             return;
         } finally { s.Busy = false; }
-        if (s.PendingAction >= 0) {
+        if (s.Queue.Count > 0) s.Queue.Dequeue()();
+        else if (s.PendingAction >= 0) {
             int pending = s.PendingAction;
             s.PendingAction = -1;
             Click(p,pending);
@@ -432,14 +487,15 @@ internal sealed class PluginSession : IDisposable
 
     int CountAfterStart(bool replacingActive) {
         int count = ActiveCount() + (replacingActive ? 0 : 1);
-        if (count > 8)
-            throw new InvalidOperationException("Up to eight community plugins can run at once.");
+        if (count > ActiveLimit)
+            throw new InvalidOperationException("Up to 32 community plugins can run at once.");
         return count;
     }
 
     CommunityScript StartActive(CommunityPlugin p, int count) {
         if (p.Allows("client.window")) windowState = ReadWindow();
         var script = new CommunityScript(directory, p, Seconds, windowState, count);
+        p.Controls = script.Frame.Controls;
         script.NextTick = Seconds + script.Frame.Interval;
         script.LastSave = Seconds;
         return script;
@@ -501,8 +557,10 @@ internal sealed class PluginSession : IDisposable
             p.Favorite = previous.Favorite;
             p.Restore(previous);
         }
-        using (var test = new CommunityScript(directory, p))
+        using (var test = new CommunityScript(directory, p)) {
+            p.Controls = test.Frame.Controls;
             if (test.UsesLinks) test.Filter(new[]{"example.com","utm_source"});
+        }
         // Only a reviewed catalog update may resume an enabled plugin. Prepare
         // the replacement before changing the file or disturbing a running copy.
         p.Enabled = update && previous.Enabled;
@@ -533,13 +591,16 @@ internal sealed class PluginSession : IDisposable
         if (retired != null) retired.Dispose();
     }
 
-    internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices, Dictionary<string,int> numbers) {
+    internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices, Dictionary<string,int> numbers, Dictionary<string,string> fields = null) {
+        var oldFields = p.Fields;
+        var oldControls = p.Controls;
+        if (fields != null) p.Fields = fields;
         var old = p.Settings;
         var oldNumbers = p.Numbers;
         p.Settings = choices;
         p.Numbers = numbers;
         try { Enable(Array.IndexOf(plugins, p), p.Enabled); }
-        catch { p.Settings = old; p.Numbers = oldNumbers; throw; }
+        catch { p.Settings = old; p.Numbers = oldNumbers; p.Fields = oldFields; p.Controls = oldControls; throw; }
     }
 
     CommunityScript Detach(int i) {

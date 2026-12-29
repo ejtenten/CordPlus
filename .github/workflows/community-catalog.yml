@@ -30,13 +30,13 @@ jobs:
 
       - name: Publish only a changed catalog
         run: |
-          git add -- community-plugins/catalog.json
-          if git diff --cached --quiet -- community-plugins/catalog.json; then
+          git add -- community-plugins/catalog*.json
+          if git diff --cached --quiet -- community-plugins/catalog*.json; then
             echo "Catalog already up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Refresh community plugin catalog" -- community-plugins/catalog.json
+          git commit -m "Refresh community plugin catalog" -- community-plugins/catalog*.json
           # A concurrent merge wins. The next scheduled run reads the latest main.
           git push origin HEAD:refs/heads/main

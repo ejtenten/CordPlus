@@ -155,7 +155,7 @@ SelectionMenu ENDP
 MessageMenu PROC
     mov r15, [rbp+1010h]
     mov rcx, [r15+1E8h]
-    call IsDeleted
+    call CommunityMenu
     test al, al
     mov rax, [rbp+1078h]
     jz BuildMenu

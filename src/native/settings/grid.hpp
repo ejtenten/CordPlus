@@ -193,9 +193,9 @@ template <Word N> static SharedString cardString(const volatile char (&value)[N]
     return {24, const_cast<const char*>(value), n};
 }
 
-__declspec(noinline) static void communityTiles(PluginGrid* grid, Context* ctx, Query query, Word slots) {
-    for (unsigned i = 0; slots; ++i, slots >>= 1) {
-        if (!(slots & 1)) continue;
+__declspec(noinline) static void communityTiles(PluginGrid* grid, Context* ctx, Query query, const Word* slots) {
+    for (unsigned i = 0; i < 256; ++i) {
+        if (!(slots[i / 64] & (Word(1) << (i % 64)))) continue;
         auto& card = Badges.view->community.cards[i];
         pluginTile(grid, ctx, query, communityToggle + i,
                    {PluginIcon::Default, Panel::Community, cardString(card.id), cardString(card.tile),
@@ -205,7 +205,7 @@ __declspec(noinline) static void communityTiles(PluginGrid* grid, Context* ctx, 
 }
 
 __declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query query, bool favorites,
-                                              Word customFavorites) {
+                                              const Word* customFavorites) {
     if (favorites)
         sectionText(parent, "Favorites");
     else
@@ -226,7 +226,7 @@ __declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query 
     grid.finish(parent);
 }
 
-__declspec(noinline) static void communitySection(Div* parent, Context* ctx, Query query, Word slots) {
+__declspec(noinline) static void communitySection(Div* parent, Context* ctx, Query query, const Word* slots) {
     Div row, heading, result;
     stack(&row, false, 10);
     fullWidth(&row);
@@ -342,7 +342,7 @@ __declspec(noinline) static void librarySection(Div* parent, Context* ctx, Query
     PluginGrid grid;
     grid.start();
     bool more = false;
-    for (unsigned i = 0; i < 256; ++i) {
+    for (unsigned i = 0; i < 2048; ++i) {
         if (!libraryMatches(query, library.cards[i])) continue;
         if (grid.count == Prefs.libraryLimit) { more = true; break; }
         libraryTile(&grid, ctx, library.cards[i], i);

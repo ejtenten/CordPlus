@@ -8,7 +8,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 
-internal sealed class PluginWindow : Window
+internal sealed partial class PluginWindow : Window
 {
     readonly PluginSession session;
     readonly Border root;
@@ -40,14 +40,12 @@ internal sealed class PluginWindow : Window
         if (plugin == null) Add(); else Settings(plugin);
     }
 
-    void Page(string title) {
+    void Page(string title, double width = 444) {
         panelOwner = null;
         panel = null;
-        if (sourceCode != null) {
-            sourceCode = null;
-            root.Width = 444;
-            root.MaxHeight = 640;
-        }
+        sourceCode = null;
+        root.Width = width;
+        root.MaxHeight = 640;
         body.Children.Clear();
         actions.Children.Clear();
         heading.Text = title;
@@ -76,7 +74,7 @@ internal sealed class PluginWindow : Window
     }
 
     static Border Input(TextBox field, string hint) {
-        var prompt = new TextBlock { Text = hint, FontSize = 15, Foreground = Ink("#91959F"),
+        var prompt = new TextBlock { Text = hint, Visibility = field.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden, FontSize = 15, Foreground = Ink("#91959F"),
             Margin = new Thickness(2,0,0,0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         field.TextChanged += (s,e) => prompt.Visibility = field.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
         System.Windows.Automation.AutomationProperties.SetName(field,hint);
@@ -233,10 +231,12 @@ internal sealed class PluginWindow : Window
         bool replaceUnreadable = previous == null && session.HasRecord(p);
         Section("Permissions");
         foreach (var grant in p.Grants) {
-            bool added = previous != null && !previous.Allows(grant);
+            bool added = previous != null && (!previous.Allows(grant) ||
+                (grant == "network" && Array.Exists(p.Domains,d => Array.IndexOf(previous.Domains,d)<0)));
             Label(body,(added ? "New permission - " : "") + grant,true);
             if (added) ((TextBlock)body.Children[body.Children.Count-1]).Foreground = Ink("#F6C363");
             Label(body,CommunityPlugin.Access[grant]);
+            if (grant == "network") Label(body,String.Join(", ",p.Domains),true);
         }
         Section("Source");
         Label(body,p.Source);
@@ -262,15 +262,20 @@ internal sealed class PluginWindow : Window
             return;
         }
         foreach (var row in frame.Rows) {
-            Label(panel,row.Text,true);
-            if (row.Progress < 0) continue;
+            if (row.Control != null && row.Control.type != "progress") {
+                RichRow(panel,row.Control);
+                continue;
+            }
+            Label(panel,row.Control == null ? row.Text : row.Control.label,true);
+            int progress = row.Control == null ? row.Progress : row.Control.progress;
+            if (progress < 0) continue;
             var track = new Grid { Margin = new Thickness(0,2,0,10), Height = 6 };
-            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(row.Progress,GridUnitType.Star) });
-            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100-row.Progress,GridUnitType.Star) });
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(progress,GridUnitType.Star) });
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100-progress,GridUnitType.Star) });
             var bar = new Border { Background = Ink("#414249"), CornerRadius = new CornerRadius(3) };
             Grid.SetColumnSpan(bar,2);
             track.Children.Add(bar);
-            track.Children.Add(new Border { Background = Ink("#7983F5"), CornerRadius = new CornerRadius(3) });
+            track.Children.Add(new Border { Background = Ink(row.Control == null ? "#7983F5" : row.Control.color), CornerRadius = new CornerRadius(3) });
             panel.Children.Add(track);
         }
         var buttons = new WrapPanel();
@@ -282,8 +287,8 @@ internal sealed class PluginWindow : Window
         panel.Children.Add(buttons);
     }
 
-    void Settings(CommunityPlugin p) {
-        Page(p.Name);
+    void Settings(CommunityPlugin p, Preferences imported = null) {
+        Page(p.Name, 512);
         Details(p, () => Settings(p));
         if (p.Allows("ui.panel")) {
             Section("Plugin panel");
@@ -299,7 +304,7 @@ internal sealed class PluginWindow : Window
         foreach (var pair in p.Labels) {
             int[] range;
             if (p.Ranges.TryGetValue(pair.Key,out range)) {
-                var slider = new Slider { Minimum = range[0], Maximum = range[1], Value = p.Numbers[pair.Key],
+                var slider = new Slider { Minimum = range[0], Maximum = range[1], Value = imported == null ? p.Numbers[pair.Key] : imported.sliders[pair.Key],
                     TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0,4,0,12) };
                 string title = pair.Value + "  ·  ";
                 var caption = new TextBlock { Text = title + slider.Value, FontWeight = FontWeights.SemiBold };
@@ -310,14 +315,18 @@ internal sealed class PluginWindow : Window
                 body.Children.Add(slider);
                 continue;
             }
-            var box = new CheckBox { Content = pair.Value, IsChecked = p.Settings[pair.Key] };
+            var box = new CheckBox { Content = pair.Value, IsChecked = imported == null ? p.Settings[pair.Key] : imported.switches[pair.Key] };
             body.Children.Add(box);
             boxes.Add(pair.Key, box);
         }
+        var fields = new Dictionary<string,Func<string>>();
+        Action fieldChanged = () => {};
+        RenderSettings(p, imported, fields, () => fieldChanged());
         if (!p.UpdateOnly) Section("Permissions");
         foreach (var grant in p.Grants) {
             Label(body,grant,true);
             Label(body,CommunityPlugin.Access[grant]);
+            if (grant == "network") Label(body,String.Join(", ",p.Domains),true);
         }
         Section("Plugin");
         Row("Update plugin", "Check GitHub for a newer version.", "Update", () => Update(p, true));
@@ -329,21 +338,30 @@ internal sealed class PluginWindow : Window
                 Close();
             }).Background = Ink("#CD2B39");
         }, false, true);
-        if (boxes.Count + sliders.Count != 0) {
+        if (boxes.Count + sliders.Count + fields.Count != 0) {
             ButtonFor(actions, "Done", Close, true);
-            var save = ButtonFor(actions, "Save Changes", () => {
+            Func<Preferences> read = () => {
                 var choices = new Dictionary<string,bool>();
                 foreach (var pair in boxes) choices.Add(pair.Key, pair.Value.IsChecked == true);
                 var numbers = new Dictionary<string,int>();
                 foreach (var pair in sliders) numbers.Add(pair.Key,(int)pair.Value.Value);
-                session.Configure(p, choices, numbers);
+                var values = new Dictionary<string,string>();
+                foreach (var pair in fields) values.Add(pair.Key,pair.Value());
+                return new Preferences { plugin = p.Id, switches = choices, sliders = numbers, fields = values };
+            };
+            Transfer(p,read);
+            var save = ButtonFor(actions, "Save Changes", () => {
+                var chosen = read();
+                chosen.Validate(p);
+                session.Configure(p, chosen.switches, chosen.sliders, chosen.fields);
                 Close();
             }, true);
             save.Visibility = Visibility.Collapsed;
-            Action changed = () => {
+            Action changed = fieldChanged = () => {
                 actions.Children[0].Visibility = Visibility.Collapsed;
                 save.Visibility = Visibility.Visible;
             };
+            if (imported != null) changed();
             foreach (var box in boxes.Values) box.Click += (s,e) => changed();
             foreach (var slider in sliders.Values) slider.ValueChanged += (s,e) => changed();
         } else ButtonFor(actions, "Done", Close, true);

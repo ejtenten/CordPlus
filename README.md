@@ -66,11 +66,11 @@ The build creates `CordPlus-0_7_3.exe` next to the script and leaves your Discor
 
 ## Custom plugins
 
-Write your own JavaScript with `definePlugin()`. Start with [ClearLinks](community-plugins/clear-links/ClearLinks.plugin.js), follow the [quick start](community-plugins/README.md) or browse the [Plugin API documentation](https://cord.plus/plugins/api/).
+Build a plugin in one JavaScript file. Follow the [Click Counter tutorial](https://cord.plus/plugins/api/) and compare your code with the [complete example](examples/ClickCounter.plugin.js). See the [author guide](community-plugins/README.md) for permissions, events and catalog submissions.
 
-Open **Plugins** and scroll to **Community Plugins** to browse the library. To import a local `.plugin.js` file or a direct HTTPS link, choose **Custom Plugins → + Add Plugin**.
+Open **Plugins → Community Plugins** to browse the library. Use **Custom Plugins → + Add Plugin** for a local `.plugin.js` file or a direct HTTPS link. Review the code, requested permissions and any external domains before installing. Use the gear to customize a plugin or transfer its settings as JSON.
 
-<sub>Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.</sub>
+The development client supports up to 256 installed plugins and 32 active at once. Each runs in a separate Windows AppContainer. Plugins can build interactive panels, register local commands and shortcuts, respond to visible Discord activity and request data from approved HTTPS hosts. Some events depend on the accessibility controls exposed by Phoenix.
 
 ---
 

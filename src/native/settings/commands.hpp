@@ -70,11 +70,11 @@ static void pluginSettingsClick(Capture* item, void* app) {
 extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     if (!item) return;
     if (item->index >= addCommunity) {
-        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= libraryReview + 256)
+        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= libraryReview + 2048)
             return;
         item->change.handled = true;
         if (item->index == libraryMore) {
-            if (Prefs.libraryLimit < 128) Prefs.libraryLimit += 32;
+            if (Prefs.libraryLimit < 1024) Prefs.libraryLimit += 32;
             Notify(app, item->entity, item->generation);
             return;
         }
@@ -92,7 +92,7 @@ extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
         if (state.command != state.handled) return;
         // A new serial distinguishes consecutive clicks on the same target.
         state.command = ((state.command + 65536) & 0xffff0000) | item->index |
-                        (item->change.enable ? 1024 : 0);
+                        (item->change.enable ? 16384 : 0);
         Notify(app, item->entity, item->generation);
         return;
     }

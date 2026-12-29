@@ -22,6 +22,17 @@ static bool readAll(void* data, DWORD size) {
     return true;
 }
 
+// Run Promise continuations in the same constrained worker and callback deadline.
+struct Microtasks {
+    std::vector<void*> queue;
+    int (*retain)(void*, unsigned*);
+};
+static void enqueue(void* job, void* data) {
+    auto& tasks = *static_cast<Microtasks*>(data);
+    if (tasks.queue.size() >= 4096 || tasks.retain(job, nullptr)) ExitProcess(29);
+    tasks.queue.push_back(job);
+}
+
 static int runScript() {
     HMODULE js = LoadLibraryExW(L"Chakra.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!js) return 20;
@@ -33,28 +44,44 @@ static int runScript() {
     IMPORT(JsCreateContext, void*, void**);
     IMPORT(JsSetCurrentContext, void*);
     IMPORT(JsRunScript, const wchar_t*, size_t, const wchar_t*, void**);
+    IMPORT(JsSetPromiseContinuationCallback, void (*)(void*,void*), void*);
+    IMPORT(JsCallFunction, void*, void**, unsigned short, void**);
+    IMPORT(JsGetUndefinedValue, void**);
+    IMPORT(JsAddRef, void*, unsigned*);
+    IMPORT(JsRelease, void*, unsigned*);
     IMPORT(JsStringToPointer, void*, const wchar_t**, size_t*);
 #pragma warning(pop)
     void *runtime, *context;
     // No background work, JIT or dynamic code generation.
     if (JsCreateRuntime(1 | 8 | 16, nullptr, &runtime) ||
-        JsSetRuntimeMemoryLimit(runtime, 16 * 1024 * 1024) ||
+        JsSetRuntimeMemoryLimit(runtime, 48 * 1024 * 1024) ||
         JsCreateContext(runtime, &context) || JsSetCurrentContext(context)) return 22;
+    Microtasks tasks{{},JsAddRef};
+    void* undefined;
+    if (JsGetUndefinedValue(&undefined) || JsSetPromiseContinuationCallback(enqueue,&tasks)) return 22;
     DWORD length;
     size_t sequence = 0;
     while (readAll(&length, sizeof(length))) {
-        if (!length || length > 80000) return 23;
+        if (!length || length > 16 * 1024 * 1024) return 23;
         std::wstring script(length, 0);
         if (!readAll(&script[0], length * 2)) return 24;
         void* result;
         const wchar_t* text;
         size_t count;
         if (JsRunScript(script.c_str(), ++sequence, L"community.js", &result) ||
-            JsStringToPointer(result, &text, &count) || !count || count > 4096) return 25;
+            JsStringToPointer(result, &text, &count) || !count || count > 4 * 1024 * 1024) return 25;
+        // JsRT may collect the previous result while a continuation runs.
+        std::wstring reply(text, count);
+        for (size_t i = 0; i < tasks.queue.size(); ++i) {
+            void* job = tasks.queue[i];
+            void* ignored;
+            if (JsCallFunction(job, &undefined, 1, &ignored) || JsRelease(job, nullptr)) return 26;
+        }
+        tasks.queue.clear();
         DWORD sent, bytes = DWORD(count * sizeof(wchar_t));
         HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
         if (!WriteFile(output, &bytes, sizeof(bytes), &sent, nullptr) || sent != sizeof(bytes) ||
-            !WriteFile(output, text, bytes, &sent, nullptr) || sent != bytes) return 27;
+            !WriteFile(output, reply.data(), bytes, &sent, nullptr) || sent != bytes) return 27;
     }
     return 0;
 }
@@ -91,7 +118,7 @@ static int supervise() {
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
         JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
     limits.BasicLimitInformation.ActiveProcessLimit = 1;
-    limits.ProcessMemoryLimit = 96 * 1024 * 1024;
+    limits.ProcessMemoryLimit = 160 * 1024 * 1024;
     if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) return 6;
     HANDLE handles[] = {GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE)};
     STARTUPINFOEXW si{};

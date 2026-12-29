@@ -54,7 +54,7 @@ enum Action : unsigned {
     addCommunity = 512,
     libraryMore = 513,
     communityToggle = 576,
-    communityStar = 640,
-    communityGear = 704,
-    libraryReview = 768
+    communityStar = 832,
+    communityGear = 1088,
+    libraryReview = 1344
 };

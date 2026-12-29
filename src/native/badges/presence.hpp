@@ -23,9 +23,9 @@ struct CommunityView {
     unsigned active, command, handled, sequence, reply, size, error, ready;
     Word mask;
     char query[4096];
-    CommunityCard cards[64];
+    CommunityCard cards[256];
 };
-static_assert(sizeof(CommunityCard) == 384 && sizeof(CommunityView) == 4136 + 64 * 384);
+static_assert(sizeof(CommunityCard) == 384 && sizeof(CommunityView) == 4136 + 256 * 384);
 
 struct LibraryCard {
     unsigned status;
@@ -33,9 +33,23 @@ struct LibraryCard {
 };
 struct LibraryView {
     unsigned request, state;
-    LibraryCard cards[256];
+    LibraryCard cards[2048];
 };
-static_assert(sizeof(LibraryCard) == 440 && sizeof(LibraryView) == 8 + 256 * 440);
+static_assert(sizeof(LibraryCard) == 440 && sizeof(LibraryView) == 8 + 2048 * 440);
+
+// Phoenix owns publication. The helper chooses which optional observations to request.
+struct PluginObservation {
+    Word revision, id, channel, edited;
+    unsigned length, reserved;
+    char text[4096];
+};
+struct PluginFeed {
+    unsigned flags, sequence;
+    Word profile, profileTick, target;
+    unsigned placement, click;
+    PluginObservation messages[64];
+};
+static_assert(sizeof(PluginFeed) == 40 + 64 * 4136);
 
 struct BadgeView {
     Word owner, revision, read;
@@ -46,9 +60,10 @@ struct BadgeView {
     PreviewMetrics preview;
     CommunityView community;
     LibraryView library;
+    PluginFeed feed;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView));
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView) + sizeof(PluginFeed));
 // Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
 enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
 static bool canOpenDownload(UpdateState state) {
@@ -70,6 +85,7 @@ struct BadgeState {
     Word handler;
     Word lastTry;
     long sending;
+    Word pluginMethods[6];
 };
 
 static_assert(sizeof(BadgeState) <= 4096 - 3120);

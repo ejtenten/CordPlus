@@ -97,9 +97,11 @@ function Get-CompilationOptions([string]$Compiler) {
         '/resource:community-plugins\clear-links\ClearLinks.plugin.js,CordPlus.ClearLinks'
         '/resource:src\community\PluginWindow.xaml,CordPlus.PluginWindow'
         '/resource:src\community\Runtime.js,CordPlus.Runtime'
-        'src\community\PluginFrame.cs'
+        "/reference:$fx\WPF\UIAutomationClient.dll", "/reference:$fx\WPF\UIAutomationTypes.dll"
+        'src\community\PluginEvents.cs', 'src\community\PluginSurfaces.cs', 'src\community\PluginNetwork.cs'
+        'src\community\PluginFrame.cs', 'src\community\PluginControl.cs'
         'src\community\Plugin.cs', 'src\community\Script.cs', 'src\community\PluginSession.cs'
-        'src\community\PluginWindow.cs', 'src\community\Library.cs'
+        'src\community\PluginWindow.cs', 'src\community\PluginFields.cs', 'src\community\Library.cs'
     )
     return @{
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'

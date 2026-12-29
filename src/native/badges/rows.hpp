@@ -6,6 +6,7 @@ extern "C" void* WrapMemberName(void*, void*);
 extern "C" void* NewTimeRow();
 extern "C" void* AddTime(void*, void*);
 extern "C" Div* AddName(Div*, Div*, Any*);
+static void* pluginHost(void*, Word, unsigned);
 static void addRowBadge(Div*, Word);
 static void* addMemberBadge(void*, Word);
 
@@ -33,6 +34,7 @@ extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) 
 extern "C" void* MemberName(void* name, void* decoration, Word id) {
     // The horizontal row already contains the name and any guild tag.
     // Phoenix wraps it before adding it to the column above the status.
+    name = pluginHost(name,id,8);
     return WrapMemberName(addMemberBadge(addIndicators(name, id, Option::members), id), decoration);
 }
 

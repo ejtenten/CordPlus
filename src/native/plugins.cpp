@@ -9,6 +9,7 @@
 #include "settings/sidebar.hpp"
 #include "runtime/optional_plugins.hpp"
 #include "badges/rows.hpp"
+#include "runtime/community.hpp"
 #include "settings/footer.hpp"
 #include "runtime/preferences.hpp"
 #include "settings/commands.hpp"
@@ -51,21 +52,22 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     bool favorites = false;
 #endif
     // Take one snapshot so a star change cannot duplicate a tile between sections.
-    Word custom = 0, starred = 0;
+    Word custom[4] = {}, starred[4] = {};
     if (Badges.view) {
         auto& state = Badges.view->community;
         // The click notifies GPUI before the helper saves the star. Use its
         // target until the helper acknowledges success or rolls back a failed save.
         unsigned command = state.command;
-        unsigned pendingAction = command != state.handled ? (command & 1023) : 0;
-        for (unsigned i = 0; i < 64; ++i) {
+        unsigned pendingAction = command != state.handled ? (command & 16383) : 0;
+        for (unsigned i = 0; i < 256; ++i) {
             unsigned flags = state.cards[i].flags;
             if (!(flags & 1)) continue;
-            bool selected = pendingAction == communityStar + i ? (command & 1024) != 0 : (flags & 4) != 0;
-            (selected ? starred : custom) |= Word(1) << i;
+            bool selected = pendingAction == communityStar + i ? (command & 16384) != 0 : (flags & 4) != 0;
+            (selected ? starred : custom)[i / 64] |= Word(1) << (i % 64);
+            favorites |= selected;
         }
     }
-    if (favorites || starred) pluginSection(&parent, ctx, query, true, starred);
+    if (favorites) pluginSection(&parent, ctx, query, true, starred);
     pluginSection(&parent, ctx, query, false, 0);
     communitySection(&parent, ctx, query, custom);
     librarySection(&parent, ctx, query);

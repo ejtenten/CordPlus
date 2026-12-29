@@ -254,6 +254,10 @@ extern "C" Any* ProfileName(Any* out, Div* name, Word id) {
 #endif
 
 extern "C" Any* BannerWithBadge(Any* out, void* banner, const void* location, Word id) {
+    if (Badges.view && (Badges.view->feed.flags & 4) && Badges.tick) {
+        Badges.view->feed.profile = id;
+        Badges.view->feed.profileTick = Badges.tick();
+    }
     if (!showBadge(id)) return BannerAny(out, banner, location);
     Any art;
     BannerAny(&art, banner, location);

@@ -19,6 +19,7 @@ internal sealed class LibraryItem
     [DataMember] public string id, name, author, description, version;
     [DataMember] public string path { get; set; }
     [DataMember] public string sha256 { get; set; }
+    [DataMember] public string domains { get; set; }
     [DataMember] public string permissions { get; set; }
     internal CommunityPlugin bundled;
 
@@ -34,7 +35,7 @@ internal sealed class LibraryItem
     internal static LibraryItem[] Parse(byte[] data) {
         using (var stream = new MemoryStream(data)) {
             var entries = (LibraryItem[])new DataContractJsonSerializer(typeof(LibraryItem[])).ReadObject(stream);
-            if (entries.Length > 128) throw new InvalidDataException();
+            if (entries == null || entries.Length > 128) throw new InvalidDataException();
             var ids = new HashSet<string>();
             foreach (var e in entries) {
                 if (!ids.Add(e.id) || !Regex.IsMatch(e.path, @"\A[a-z0-9-]+/[A-Za-z0-9_-]+\.plugin\.js\z") ||
@@ -42,9 +43,10 @@ internal sealed class LibraryItem
                 string[] fields = {e.id, e.name, e.author, e.description, e.version, e.permissions};
                 foreach (var value in fields)
                     if (value == null || value.IndexOfAny(new[]{'\n','\r'}) >= 0) throw new InvalidDataException();
+                if (e.domains != null && !Regex.IsMatch(e.domains,@"\A[a-z0-9.,-]+\z")) throw new InvalidDataException();
                 CommunityPlugin.Parse("// @id " + e.id + "\n// @name " + e.name + "\n// @author " + e.author +
                     "\n// @description " + e.description + "\n// @version " + e.version +
-                    "\n// @permissions " + e.permissions, Root + e.path);
+                    "\n// @permissions " + e.permissions + (e.domains == null ? "" : "\n// @domains " + e.domains), Root + e.path);
             }
             return entries;
         }
@@ -56,7 +58,7 @@ internal sealed class LibraryItem
                 throw new InvalidDataException("The file changed. Refresh the library.");
         var p = CommunityPlugin.Parse(CommunityPlugin.Utf8.GetString(data), Root + path);
         if (p.Id != id || p.Name != name || p.Version != version || p.Description != description ||
-            p.Author != author || p.Permissions != permissions)
+            p.Author != author || p.Permissions != permissions || String.Join(",",p.Domains) != (domains ?? ""))
             throw new InvalidDataException("Plugin does not match the catalog.");
         return p;
     }
@@ -78,11 +80,56 @@ internal sealed class LibraryClient : IDisposable
             AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
         }) {
             BaseAddress = new Uri(LibraryItem.Root), Timeout = TimeSpan.FromSeconds(10),
-            MaxResponseContentBufferSize = 65536
+            MaxResponseContentBufferSize = CommunityPlugin.Limit
         };
     }
 
+    string[] pageKeys = new string[0];
+    LibraryItem[][] pages = new LibraryItem[0][];
+    bool legacy;
+
     internal async Task<LibraryItem[]> Check() {
+        using (var request = new HttpRequestMessage(HttpMethod.Get,"catalog-index.json")) {
+            if (!legacy && tag != null) request.Headers.IfNoneMatch.Add(tag);
+            using (var response = await http.SendAsync(request).ConfigureAwait(false)) {
+                if (response.StatusCode == HttpStatusCode.NotFound && (legacy || cached == null))
+                    return await Classic().ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.NotModified && cached != null && !legacy) return cached;
+                if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Catalog unavailable.");
+                string[] keys;
+                using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    keys = (string[])new DataContractJsonSerializer(typeof(string[])).ReadObject(input);
+                if (keys == null || keys.Length > 32) throw new InvalidDataException();
+                var result = new List<LibraryItem>();
+                var ids = new HashSet<string>();
+                var next = new LibraryItem[keys.Length][];
+                for (int i = 0; i < keys.Length; i++) {
+                    if (i < pageKeys.Length && keys[i] == pageKeys[i]) next[i] = pages[i];
+                    else {
+                        byte[] bytes = await http.GetByteArrayAsync("catalog-" + (i+1).ToString("00") + ".json").ConfigureAwait(false);
+                        using (var hash = SHA256.Create())
+                            if (BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant() != keys[i])
+                                throw new InvalidDataException("Catalog page changed.");
+                        next[i] = LibraryItem.Parse(bytes);
+                    }
+                    if (next[i].Length > 32) throw new InvalidDataException();
+                    foreach (var item in next[i]) {
+                        if (!ids.Add(item.id)) throw new InvalidDataException();
+                        result.Add(item);
+                    }
+                }
+                pageKeys = keys;
+                pages = next;
+                legacy = false;
+                tag = response.Headers.ETag;
+                cached = result.ToArray();
+                return cached;
+            }
+        }
+    }
+
+    async Task<LibraryItem[]> Classic() {
+        legacy = true;
         using (var request = new HttpRequestMessage(HttpMethod.Get, "catalog.json")) {
             if (tag != null) request.Headers.IfNoneMatch.Add(tag);
             using (var response = await http.SendAsync(request).ConfigureAwait(false)) {

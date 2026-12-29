@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 [DataContract]
 internal sealed class CommunityPlugin
 {
-    const int Limit = 65536;
+    internal const int Limit = 1024 * 1024;
     internal static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     [DataMember] internal string Code;
     [DataMember] internal string Source;
@@ -21,6 +21,9 @@ internal sealed class CommunityPlugin
     [DataMember] internal Dictionary<string, bool> Settings;
     [DataMember(EmitDefaultValue=false)] internal Dictionary<string, string> Storage;
     [DataMember(EmitDefaultValue=false)] internal Dictionary<string, int> Numbers;
+    [DataMember(EmitDefaultValue=false)] internal Dictionary<string,string> Fields;
+    [DataMember(EmitDefaultValue=false)] internal List<PluginControl> Controls;
+    internal string[] Domains = new string[0];
     internal string Id, Name, Author, Version, Description, Permissions;
     internal readonly Dictionary<string, string> Labels = new Dictionary<string, string>();
     internal readonly Dictionary<string, int[]> Ranges = new Dictionary<string, int[]>();
@@ -30,11 +33,21 @@ internal sealed class CommunityPlugin
     internal bool UsesLinks { get { return Allows("links.removeParams") || Allows("links.inspect"); } }
 
     internal static readonly Dictionary<string,string> Access = new Dictionary<string,string> {
+        {"ui.notifications", "Show notifications and dialogs labelled with this plugin's name."},
+        {"ui.integrate", "Add controls alongside visible Discord elements and receive their IDs on click."},
+        {"client.navigation", "Read the selected channel and server identifiers."},
+        {"client.messages", "Read visible messages and edits in the currently open conversation."},
+        {"client.voice", "Read voice connection changes."},
+        {"client.profiles", "Receive the identifier of an opened user profile."},
+        {"client.theme", "Read changes to the Discord theme."},
+        {"commands", "Register local slash commands and receive arguments you enter."},
+        {"shortcuts", "Run actions on declared key combinations while Discord is focused."},
+        {"network", "Send HTTPS GET requests to the listed domains. Data available to this plugin can leave your device."},
         {"links.removeParams", "Read domains and parameter names in outgoing links and remove parameters."},
         {"links.inspect", "Read domains and parameter names in outgoing links without changing them."},
-        {"ui.panel", "Show text and progress bars in this plugin's settings."},
+        {"ui.panel", "Show text, lists, tables and progress bars in this plugin's settings."},
         {"ui.actions", "Add buttons in this plugin's panel and respond to clicks."},
-        {"storage.local", "Save up to 16 small values in this plugin's local record."},
+        {"storage.local", "Save up to 256 values in this plugin's local record."},
         {"timers", "Run a periodic callback while the plugin is on, at most once a second."},
         {"client.info", "Read the CordPlus version and elapsed session time."},
         {"client.window", "Know when Discord is focused, in the background or minimized."},
@@ -51,6 +64,8 @@ internal sealed class CommunityPlugin
             throw new InvalidDataException("Buttons require ui.panel.");
         if (Allows("links.inspect") && Allows("links.removeParams"))
             throw new InvalidDataException("Choose one link permission.");
+        if (Allows("network") != (Domains.Length != 0))
+            throw new InvalidDataException("Network access requires @domains and network together.");
         if (Allows("storage.local")) Storage = new Dictionary<string,string>();
     }
 
@@ -68,7 +83,7 @@ internal sealed class CommunityPlugin
 
     static CommunityPlugin ReadHeader(string code, string source, bool identityOnly) {
         if (String.IsNullOrEmpty(code) || Utf8.GetByteCount(code) > Limit || code.IndexOf('\0') >= 0)
-            throw new InvalidDataException("Expected a UTF-8 plugin up to 64 KB.");
+            throw new InvalidDataException("Expected a UTF-8 plugin up to 1 MiB.");
         var plugin = new CommunityPlugin { Code = code, Source = source, Settings = new Dictionary<string,bool>() };
         var fields = new Dictionary<string,string>();
         using (var reader = new StringReader(code.TrimStart('\uFEFF'))) {
@@ -77,11 +92,15 @@ internal sealed class CommunityPlugin
                 string[] parts = line.Substring(4).Split(new[]{' '}, 2);
                 if (identityOnly && parts[0] != "id" && parts[0] != "name" && parts[0] != "author" &&
                     parts[0] != "version" && parts[0] != "description") continue;
+                if (parts.Length == 2 && parts[0] == "permissions" && parts[1].Length <= 512) {
+                    fields.Add(parts[0],parts[1]);
+                    continue;
+                }
                 if (parts.Length != 2 || !Regex.IsMatch(parts[1], @"\A[\p{L}\p{N}\p{P}\p{Sm} ]{1,160}\z"))
                     throw new InvalidDataException("Invalid plugin header.");
                 if (parts[0] == "range") {
                     var range = Regex.Match(parts[1], @"\A([a-z][a-z0-9_]{0,30}) ([0-9]{1,5}) ([0-9]{1,5}) ([0-9]{1,5}) (.{1,55})\z");
-                    if (!range.Success || plugin.Labels.Count >= 8) throw new InvalidDataException("Invalid range.");
+                    if (!range.Success || plugin.Labels.Count >= 64) throw new InvalidDataException("Invalid range.");
                     string key = range.Groups[1].Value;
                     int min = int.Parse(range.Groups[2].Value), max = int.Parse(range.Groups[3].Value);
                     int initial = int.Parse(range.Groups[4].Value);
@@ -92,7 +111,7 @@ internal sealed class CommunityPlugin
                     plugin.Labels.Add(key,range.Groups[5].Value);
                 } else if (parts[0] == "setting") {
                     var setting = Regex.Match(parts[1], @"\A([a-z][a-z0-9_]{0,30}) (true|false) (.{1,55})\z");
-                    if (!setting.Success || plugin.Labels.Count >= 8) throw new InvalidDataException("Invalid setting.");
+                    if (!setting.Success || plugin.Labels.Count >= 64) throw new InvalidDataException("Invalid setting.");
                     string key = setting.Groups[1].Value;
                     plugin.Settings.Add(key, setting.Groups[2].Value == "true");
                     plugin.Labels.Add(key, setting.Groups[3].Value);
@@ -108,6 +127,13 @@ internal sealed class CommunityPlugin
             plugin.Grants = new string[0];
         } else {
             plugin.Permissions = Require(fields, "permissions", @"[a-zA-Z.,]+");
+            if (fields.ContainsKey("domains")) {
+                plugin.Domains = Require(fields, "domains", "[a-z0-9.,-]+").Split(',');
+                if (plugin.Domains.Length > 8) throw new InvalidDataException("Too many domains.");
+                foreach (string domain in plugin.Domains)
+                    if (!Regex.IsMatch(domain, @"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"))
+                        throw new InvalidDataException("Expected exact HTTPS domain names.");
+            }
             plugin.CheckAccess();
         }
         if (fields.Count != 0 || Utf8.GetByteCount(plugin.Name) >= 64 || Utf8.GetByteCount(plugin.Description) >= 192)
@@ -139,7 +165,7 @@ internal sealed class CommunityPlugin
                 throw new InvalidDataException("Choose a local .plugin.js file.");
             Phoenix.Regular(source);
             using (var file = File.OpenRead(source)) {
-                if (file.Length > Limit) throw new InvalidDataException("The file exceeds 64 KB.");
+                if (file.Length > Limit) throw new InvalidDataException("The file exceeds 1 MiB.");
                 bytes = new BinaryReader(file).ReadBytes(Limit);
             }
         } else {
@@ -153,7 +179,7 @@ internal sealed class CommunityPlugin
     internal static CommunityPlugin Load(string path) {
         Phoenix.Regular(path);
         using (var file = File.OpenRead(path)) {
-            if (file.Length > 512 * 1024) throw new InvalidDataException();
+            if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException();
             var data = (CommunityPlugin)new DataContractJsonSerializer(typeof(CommunityPlugin)).ReadObject(file);
             CommunityPlugin p;
             try {
@@ -175,6 +201,18 @@ internal sealed class CommunityPlugin
     }
 
     internal void Restore(CommunityPlugin old) {
+        if (old.Fields != null) {
+            Fields = new Dictionary<string,string>();
+            foreach (var item in old.Fields) {
+                PluginControl.ValidateField(item.Key, item.Value);
+                Fields.Add(item.Key,item.Value);
+            }
+            if (Fields.Count > 64) throw new InvalidDataException();
+        }
+        if (old.Controls != null && Code == old.Code) {
+            PluginControl.CheckSettings(this,old.Controls);
+            Controls = old.Controls;
+        }
         if (old.Settings != null)
             foreach (var pair in old.Settings)
                 if (Settings.ContainsKey(pair.Key)) Settings[pair.Key] = pair.Value;
@@ -185,7 +223,7 @@ internal sealed class CommunityPlugin
                     Numbers[pair.Key] = pair.Value;
             }
         if (Storage != null && old.Storage != null && Source == old.Source) {
-            if (old.Storage.Count > 16) throw new InvalidDataException("Storage limit exceeded.");
+            if (old.Storage.Count > 256) throw new InvalidDataException("Storage limit exceeded.");
             Storage.Clear();
             foreach (var pair in old.Storage) {
                 PluginFrame.ValidateValue(pair.Key,pair.Value);
