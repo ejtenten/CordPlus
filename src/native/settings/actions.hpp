@@ -50,5 +50,9 @@ enum Action : unsigned {
     favoriteBase = 128,
     gearBase = favoriteBase + 64,
     dismissOptions = gearBase + 8,
-    optionBase
+    optionBase,
+    addCommunity = 512,
+    communityToggle = 576,
+    communityStar = 640,
+    communityGear = 704
 };

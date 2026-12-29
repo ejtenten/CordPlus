@@ -3,7 +3,7 @@
 VERSION = "2.0.101989"
 ORIGINAL = "12419bc30b7ed74ed5d02dbbf6da0a9ae6df7266c8d2153a9c93f461b2737085"
 UI = 0x21F07000
-STATE = UI + 0x14000
+STATE = UI + 0x18000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 232689152  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x21EF4A00
@@ -154,6 +154,7 @@ SETTINGS = {
     "CommandBody": 0x5F29F5D,
     "ReplyContinue": 0x614C134,
     "ComposerTyping": 0xC9AC730,
+    "CreateOutgoing": 0x10776F50,
     "ChatWorkspace": 0x6246EFD,
     "WorkspaceClient": 0xA3CBF90,
     "ComposerLocation": 0x1490C530,
@@ -239,6 +240,7 @@ WIDGETS = (
     (0x614C12D, "418a4630884528", "ReplyDefault"),
     (0x613AAC8, "e8631c8706", "Typing"),
     (0xC9AC71D, "e80e000000", "Typing"),
+    (0xC4ED601, "e84a992804", "Outgoing"),
     (0x7F86EC9, "e8c2e08a06", "MessageCalendar"),
     (0x7F86FBD, "e87edd8a06", "MessageClock"),
     (0x7F8703A, "e801dd8a06", "MessageClock"),

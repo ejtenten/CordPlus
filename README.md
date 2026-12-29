@@ -10,12 +10,13 @@
 
 <p align="center">
   <a href="https://cord.plus/">Website</a> ·
+  <a href="#custom-plugins">Custom plugins</a> ·
   <a href="#build">Build from source</a> ·
   <a href="LICENSE">License</a>
 </p>
 
 <p align="center">
-  <code>v0.6.5</code> <code>Windows x64</code> <code>C++ / C#</code>
+  <code>v0.7.0</code> <code>Windows x64</code> <code>C++ / C# / JavaScript</code>
 </p>
 
 <p align="center">
@@ -61,7 +62,13 @@ From the project root, run the build in PowerShell.
 .\build.ps1
 ```
 
-The build creates `CordPlus-0_6_5.exe` next to the script and leaves your Discord installation untouched.
+The build creates `CordPlus-0_7_0.exe` next to the script and leaves your Discord installation untouched.
+
+## Custom plugins
+
+Custom plugins are JavaScript files that run in isolation. For example, [ClearLinks](community-plugins/clear-links/ClearLinks.plugin.js) removes tracking parameters from links before you send them.
+
+Under **Custom Plugins**, select **+ Add Plugin** to install a plugin from the library, a local `.plugin.js` file or a direct HTTPS link.
 
 ---
 

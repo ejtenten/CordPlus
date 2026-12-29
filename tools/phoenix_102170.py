@@ -58,6 +58,7 @@ SETTINGS.update({
     "NotificationsDone": 0xCE25616,
     "RemoveLocal": 0xC1AB1B0,
     "ComposerTyping": 0xC9AE480,
+    "CreateOutgoing": 0xDBB2EC0,
     "ComposerLocation": 0x14911540,
     "ReadClient": 0xC847860,
     "FindChannel": 0xCC57050,
@@ -84,6 +85,7 @@ SETTINGS.update({
 
 # 101989 RVA -> new RVA and original instruction bytes.
 MOVED = {
+    0xC4ED601: (0xC4EEA31, "e88a446c01"),
     0x67AB96B: (0x67AB96B, "e8004c7906"),
     0x17444C: (0x17444C, "488d0de542fb13"),
     0x12B60C02: (0x12B664B2, "488d059846aa07"),

@@ -182,6 +182,7 @@ internal sealed partial class PhoenixLayout
                 report.WriteLine("{0} {1} {2:X8} {3}", p.Kind, p.Name, p.Rva,
                     p.Hits == 1 ? p.Found.ToString("X8") : p.Hits == 0 ? "missing" : "ambiguous");
         }
+        CheckLinkBindings();
         return (locations.Count == points.Count || IsolateMissingSites()) && VerifyTargets(report);
     }
 
@@ -199,7 +200,7 @@ internal sealed partial class PhoenixLayout
                     (!locations.TryGetValue(original, out call) || call - p.Found != original - p.Rva))
                     return false;
             }
-            if (p.Target == 0 || p.Hits == 0) continue;
+            if (p.Target == 0 || p.Hits == 0 || (LinksUnavailable && p.Name == "Outgoing")) continue;
             int target = p.Target;
             if (Portable && target >= DataStart + Bias)
             {

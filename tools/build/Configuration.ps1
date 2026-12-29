@@ -93,6 +93,11 @@ function Get-CompilationOptions([string]$Compiler) {
         'src\installer\Installer.View.cs', 'src\installer\Installer.Motion.cs'
         'src\updates\UpdateNotice.cs', 'src\updates\UpdateMonitor.cs'
         'src\badges\Badges.cs', 'src\badges\BadgeProtocol.cs', 'src\badges\BadgeView.cs'
+        '/resource:build\CommunityHost.exe,CordPlus.CommunityHost'
+        '/resource:community-plugins\clear-links\ClearLinks.plugin.js,CordPlus.ClearLinks'
+        '/resource:src\community\PluginWindow.xaml,CordPlus.PluginWindow'
+        'src\community\Plugin.cs', 'src\community\Script.cs', 'src\community\PluginSession.cs'
+        'src\community\PluginWindow.cs', 'src\community\Library.cs'
     )
     return @{
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'

@@ -22,7 +22,9 @@ __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned in
     length(style, Style::Height, starSize);
     for (unsigned i = 0; i < 4; ++i)
         length(style, Style::CornerRadii + 8 * i, 8);
-    bool selected = Plugins.favorite[index];
+    bool custom = index >= communityToggle;
+    unsigned slot = index - communityToggle;
+    bool selected = custom ? (Badges.view->community.cards[slot].flags & 4) != 0 : Plugins.favorite[index];
     if (gear)
         icon(&base, "icons/Settings.svg", 0x969daaff, 22);
     else if (selected)
@@ -32,8 +34,10 @@ __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned in
     Occlude(&blocker, &base);
     DivId(&identified, &blocker, id, size);
     hoverBackground(&button, &identified, gear ? 0x858ea338 : 0xff906c38);
-    auto click = capture(ctx, gear ? gearBase + unsigned(panel) : favoriteBase + index);
-    if (!gear) click->value.change = {!selected, false};
+    unsigned target = custom ? (gear ? communityGear : communityStar) + slot
+                             : gear ? gearBase + unsigned(panel) : favoriteBase + index;
+    auto click = capture(ctx, target);
+    if (!gear || custom) click->value.change = {!selected, false};
     PushClick(Interactivity(&button) + 0x2e8, click, Prefs.methods);
     append(tile, &button);
 }
@@ -84,20 +88,43 @@ struct TileInfo {
     SharedString id, tile, star, gear, name, description;
 };
 
+__declspec(noinline) static void sourceLabel(Div* tile, bool custom) {
+    Div base, result;
+    stack(&base, false, 0);
+    auto style = DivStyle(&base);
+    style[Style::Position] = Style::Absolute;
+    length(style, Style::Bottom, starInset);
+    length(style, Style::Left, 16);
+    length(style, Style::Height, starSize);
+    style[Style::AlignItems] = Style::Center;
+    auto text = custom ? literal("Community") : literal("Official");
+    Label label;
+    MakeLabel(&label, 0x12, &text, &SettingsLocation);
+    label.tone = 2;
+    auto color = label.body + 0x10 + Style::TextColor;
+    *reinterpret_cast<unsigned*>(color) = 1;
+    Color(reinterpret_cast<Hsla*>(color + 4), custom ? 0x969daaff : 0xff765eff);
+    AddLabel(&result, &base, &label);
+    append(tile, &result);
+}
+
 __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Query query, unsigned index,
                                            TileInfo info) {
     if (!query.matches(info.name.text, info.name.size) &&
         !query.matches(info.description.text, info.description.size))
         return;
     Switch control, seed;
-    bool blocked = unavailable(index);
-    bool enabled = !blocked && Plugins.enabled[index];
+    bool custom = index >= communityToggle;
+    unsigned flags = custom ? Badges.view->community.cards[index - communityToggle].flags : 0;
+    bool blocked = custom ? (flags & (8 | 16)) != 0 : unavailable(index);
+    bool enabled = !blocked && (custom ? (flags & 2) != 0 : Plugins.enabled[index]);
     MakeSwitch(&seed, info.id.text, info.id.size, enabled);
     SetTitle(&control, &seed, &info.name);
     // The rich description builder accepts Vec<Span>. Use the vacant
     // plain-text slot of this newly constructed control instead.
-    control.detail = blocked ? literal("Disabled after a Discord update. Back in a future CordPlus release.")
-                             : info.description;
+    control.detail = (flags & 8) ? literal("Plugin stopped after an error. Check for an update in its settings.")
+                     : blocked ? literal("Disabled after a Discord update. Back in a future CordPlus release.")
+                               : info.description;
     Rc* click = nullptr;
     if (blocked) {
         control.flags[1] = 1;
@@ -129,7 +156,8 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     DivId(&card, &result, info.tile.text, info.tile.size);
     if (click) PushClick(Interactivity(&card) + 0x2e8, click, Prefs.methods);
     append(&tile, &card);
-    if (!blocked && info.panel != Panel::None)
+    sourceLabel(&tile, custom);
+    if ((!blocked || custom) && info.panel != Panel::None)
         tileButton(&tile, ctx, index, info.gear.text, info.gear.size, info.panel);
     tileButton(&tile, ctx, index, info.star.text, info.star.size);
     grid->add(&tile);
@@ -154,3 +182,47 @@ __declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query 
     grid.finish(parent);
 }
 #endif
+
+template <Word N> static SharedString cardString(const volatile char (&value)[N]) {
+    Word n = 0;
+    while (n < N && value[n]) ++n;
+    return {24, const_cast<const char*>(value), n};
+}
+
+__declspec(noinline) static void communitySection(Div* parent, Context* ctx, Query query) {
+    Div row, heading, result;
+    stack(&row, false, 10);
+    fullWidth(&row);
+    DivStyle(&row)[Style::AlignItems] = Style::Center;
+    stack(&heading, true, 0);
+    grow(&heading);
+    sectionText(&heading, "Custom Plugins");
+    append(&row, &heading);
+    Button add;
+    action(&add, ctx, addCommunity, "cp-add-plugin", "+ Add Plugin");
+    add.variant = 0;
+    add.capture->value.change = {false, false};
+    AddButton(&result, &row, &add);
+    append(parent, &result);
+    auto view = Badges.view;
+    if (!view) {
+        if (query.size) sectionText(parent, "No plugins found", true);
+        return;
+    }
+    if (view->community.error)
+        sectionText(parent, "A community plugin failed. Check its settings.", true);
+    PluginGrid grid;
+    grid.start();
+    for (int pass = 1; pass >= 0; --pass) {
+        unsigned group = unsigned(pass) * 4;
+        for (unsigned i = 0; i < 64; ++i) {
+            auto& card = view->community.cards[i];
+            if ((card.flags & 5) != (1 | group)) continue;
+            pluginTile(&grid, ctx, query, communityToggle + i,
+                       {PluginIcon::Default, Panel::Community, cardString(card.id), cardString(card.tile),
+                        cardString(card.star), cardString(card.gear), cardString(card.name),
+                        cardString(card.description)});
+        }
+    }
+    if (grid.count || query.size) grid.finish(parent);
+}

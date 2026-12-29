@@ -4,8 +4,7 @@
 #define CP_TEXT(x) CP_TEXT2(x)
 #include "options.hpp"
 
-// Only direct, statically compiled calls are generated. No runtime manifest,
-// path lookup for code, plugin ABI, interpreter or dynamic registration.
+// The built-in catalog remains static. Community scripts live outside Phoenix.
 struct PluginState {
     bool started;
     bool enabled[64];
@@ -51,7 +50,7 @@ namespace builtins {
 static bool unavailable(unsigned index) { return testUnavailable == index + 1; }
 #elif defined(CP_101989)
 extern "C" const unsigned char UnavailablePlugin;
-static bool unavailable(unsigned index) { return UnavailablePlugin == index + 1; }
+static bool unavailable(unsigned index) { return (UnavailablePlugin & 0x7fu) == index + 1; }
 #else
 static bool unavailable(unsigned) { return false; }
 #endif

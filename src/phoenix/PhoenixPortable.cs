@@ -244,6 +244,7 @@ internal sealed partial class PhoenixLayout
         for (int i = 0; i < fixups.Length; i += 3)
         {
             int pos = fixups[i], rva = fixups[i+1];
+            if (LinksUnavailable && rva == unusedLinkTarget) continue;
             int shift = rva == 0 ? 0 : rva >= ReferenceUI ? UiShift : Delta(rva);
             int value = checked(Int(code, pos) + shift - fixups[i+2] * UiShift);
             Buffer.BlockCopy(BitConverter.GetBytes(value), 0, code, pos, 4);

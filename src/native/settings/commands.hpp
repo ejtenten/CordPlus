@@ -69,6 +69,28 @@ static void pluginSettingsClick(Capture* item, void* app) {
 
 extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     if (!item) return;
+    if (item->index >= addCommunity) {
+        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= communityGear + 64)
+            return;
+        item->change.handled = true;
+        auto view = Badges.view;
+        if (!view || !Badges.worker || WaitProcess(Badges.worker, 0) != 258) {
+            if (Badges.worker) CloseObject(Badges.worker);
+            Badges.worker = nullptr;
+            if (!startWorker()) {
+                Dialog(nullptr, L"Could not open the plugin manager.", L"CordPlus", 16);
+                return;
+            }
+            view = Badges.view;
+        }
+        auto& state = view->community;
+        if (state.command != state.handled) return;
+        // A new serial distinguishes consecutive clicks on the same target.
+        state.command = ((state.command + 65536) & 0xffff0000) | item->index |
+                        (item->change.enable ? 1024 : 0);
+        Notify(app, item->entity, item->generation);
+        return;
+    }
     if (item->index >= gearBase) {
         pluginSettingsClick(item, app);
         return;

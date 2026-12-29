@@ -30,7 +30,15 @@ function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
     return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
 }
 
+function Invoke-CommunityCompiler([hashtable]$Tools) {
+    $includes = $Tools.Includes
+    $libraries = $Tools.Libraries
+    & $Tools.Cpp /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /guard:cf @includes /Fobuild\Host.obj /Febuild\CommunityHost.exe src\community\Host.cpp /link @libraries /guard:cf advapi32.lib userenv.lib
+    if ($LASTEXITCODE) { throw 'Community host compilation failed.' }
+}
+
 function Invoke-NativeBuild([hashtable]$Tools, [string[]]$References) {
+    Invoke-CommunityCompiler $Tools
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
     Invoke-PluginCompiler -Tools $Tools

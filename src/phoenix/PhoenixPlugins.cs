@@ -5,7 +5,24 @@ using System.IO;
 internal sealed partial class PhoenixLayout
 {
     internal string DisabledPlugin { get; private set; }
+    internal bool LinksUnavailable { get; private set; }
     readonly HashSet<int> omitted = new HashSet<int>();
+    int unusedLinkTarget;
+
+    // Both bindings belong exclusively to the outbound link API. Never
+    // redirect the call if either the caller or its destination changed.
+    void CheckLinkBindings()
+    {
+        if (!Latest) return;
+        var caller = points.Find(p => p.Kind == "site" && p.Name == "Outgoing");
+        var target = points.Find(p => p.Kind == "host" && p.Name == "CreateOutgoing");
+        if (caller == null || target == null || caller.Target != target.Rva ||
+            points.Exists(p => p != caller && p.Target == target.Rva)) return;
+        if (caller.Hits == 1 && target.Hits == 1 && caller.Destination == target.Found) return;
+        LinksUnavailable = true;
+        omitted.Add(caller.Rva);
+        unusedLinkTarget = target.Rva;
+    }
 
     // Audited entry points of the 101989 family only. Presence, DirectRow,
     // member rows and the account panel are also used by badges. Never skip
@@ -39,7 +56,7 @@ internal sealed partial class PhoenixLayout
         string plugin = null;
         foreach (var point in points)
         {
-            if (point.Hits != 0) continue;
+            if (point.Hits != 0 || omitted.Contains(point.Rva) || point.Rva == unusedLinkTarget) continue;
             // These two frame guards only validate the stack for ChatTime
             // and AlternateChatTime. Neither is an address used by the writer.
             string owner = point.Kind == "site" ? Owner(point.Name) :
@@ -49,7 +66,7 @@ internal sealed partial class PhoenixLayout
                 return false;
             plugin = owner;
         }
-        if (plugin == null) return false;
+        if (plugin == null) return LinksUnavailable;
         // Leave every original site of this plugin intact, even ones that
         // matched. Keep checking all resolved destinations and overlaps.
         foreach (var point in points)
@@ -62,9 +79,11 @@ internal sealed partial class PhoenixLayout
     {
         if (!Compatible || !Latest || offset < 0 || offset >= code.Length || code[offset] != 0)
             throw new InvalidDataException("Invalid Phoenix plugin state.");
+        // The high bit is independent of the 1-based built-in plugin index.
+        if (LinksUnavailable) code[offset] = 0x80;
         if (DisabledPlugin == null) return;
         int index = Array.IndexOf(catalog, DisabledPlugin);
         if (index < 0 || index >= 64) throw new InvalidDataException("Unknown Phoenix plugin.");
-        code[offset] = (byte)(index + 1);
+        code[offset] |= (byte)(index + 1);
     }
 }

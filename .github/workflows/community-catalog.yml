@@ -1,0 +1,42 @@
+name: Refresh community plugin catalog
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: community-plugin-catalog
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'ejtenten/CordPlus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /community-plugins/
+            /tools/community_catalog.py
+
+      - name: Read plugin headers and compute checksums
+        run: python3 -I tools/community_catalog.py
+
+      - name: Publish only a changed catalog
+        run: |
+          git add -- community-plugins/catalog.json
+          if git diff --cached --quiet -- community-plugins/catalog.json; then
+            echo "Catalog already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh community plugin catalog" -- community-plugins/catalog.json
+          # A concurrent merge wins. The next scheduled run reads the latest main.
+          git push origin HEAD:refs/heads/main

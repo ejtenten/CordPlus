@@ -16,6 +16,7 @@
 #include "settings/icons.hpp"
 #include "settings/general.hpp"
 #include "settings/grid.hpp"
+#include "runtime/outgoing.hpp"
 
 static void render(Any* out, Context* ctx, bool settings, void* window) {
     BootPlugins();
@@ -53,11 +54,7 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     sectionText(&parent, "CordPlus Plugins");
     sectionText(&parent, "No plugins found", true);
 #endif
-    sectionText(&parent, "Custom Plugins");
-    if (query.size)
-        sectionText(&parent, "No plugins found", true);
-    else
-        sectionText(&parent, "Coming soon! ;p", true);
+    communitySection(&parent, ctx, query);
     IntoAny(out, &parent);
 }
 

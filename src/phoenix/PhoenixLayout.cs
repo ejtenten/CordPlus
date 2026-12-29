@@ -100,8 +100,10 @@ internal sealed partial class PhoenixLayout
     {
         if (Compatible && DisabledPlugin != null)
             report.WriteLine("Disabled plugin: " + DisabledPlugin);
+        if (Compatible && LinksUnavailable)
+            report.WriteLine("Disabled API: links.removeParams");
         report.WriteLine("{0}. {1}: {2}. Full match: {3}", Summary, check, passed,
-            Compatible && DisabledPlugin == null);
+            Compatible && DisabledPlugin == null && !LinksUnavailable);
     }
 
     static string HexDigest(byte[] bytes)
@@ -161,6 +163,7 @@ internal sealed partial class PhoenixLayout
 
     internal void AdjustReference(FileStream file, int position, int rva)
     {
+        if (LinksUnavailable && rva == unusedLinkTarget) return;
         int delta = Delta(rva);
         if (delta == 0) return;
         byte[] data = new byte[4];

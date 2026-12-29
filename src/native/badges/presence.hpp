@@ -12,6 +12,21 @@ struct BadgeEntry {
     Word prefix, suffix, until;
 };
 
+// Immutable strings once a slot goes live. GPUI borrows them past the render.
+// Removed slots are retired for the rest of the session.
+struct CommunityCard {
+    unsigned flags;
+    char name[64], description[192], id[28], tile[28], gear[28], star[28];
+    unsigned reserved[3];
+};
+struct CommunityView {
+    unsigned active, command, handled, sequence, reply, size, error, ready;
+    Word mask;
+    char query[4096];
+    CommunityCard cards[64];
+};
+static_assert(sizeof(CommunityCard) == 384 && sizeof(CommunityView) == 4136 + 64 * 384);
+
 struct BadgeView {
     Word owner, revision, read;
     Word serial, accepted, slot, count;
@@ -19,9 +34,10 @@ struct BadgeView {
     unsigned editor, background;
     BadgeEntry entries[4096];
     PreviewMetrics preview;
+    CommunityView community;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56);
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView));
 // Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
 enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
 static bool canOpenDownload(UpdateState state) {
@@ -42,6 +58,7 @@ struct BadgeState {
     Word listener[4];
     Word handler;
     Word lastTry;
+    long sending;
 };
 
 static_assert(sizeof(BadgeState) <= 4096 - 3120);
@@ -100,6 +117,10 @@ static bool connectView(void* kernel, unsigned pid) {
     wchar_t name[48] = L"Local\\CordPlus.Badges.";
     Badges.view = static_cast<BadgeView*>(sharedView(kernel, pid, name, sizeof(BadgeView)));
     if (!Badges.view) return false;
+#ifdef CP_101989
+    // -1 means Phoenix cannot provide the link API on this build.
+    if (UnavailablePlugin & 0x80) Badges.view->community.ready = ~0u;
+#endif
     using Load = void* (*)(const wchar_t*, void*, unsigned);
     auto load = api<Load>(kernel, "LoadLibraryExW");
     auto bcrypt = load ? load(L"bcrypt.dll", nullptr, 0x800) : nullptr; // system32 only

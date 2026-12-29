@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+// One STA owns the library, installation records and lifetime of each script.
+// Link requests have their own bounded path, independent of dialogs or HTTP.
+internal sealed class PluginSession : IDisposable
+{
+    const int Base = BadgeView.Community, Cards = Base + 4136, Slots = 64;
+    readonly CommunityPlugin[] plugins = new CommunityPlugin[Slots];
+    readonly CommunityScript[] scripts = new CommunityScript[Slots];
+    readonly bool[] failed = new bool[Slots];
+    readonly bool linksUnavailable;
+    readonly MemoryMappedViewAccessor view;
+    readonly string directory;
+    readonly int pid;
+    readonly Thread ui;
+    readonly ManualResetEvent stop = new ManualResetEvent(false);
+    Dispatcher dispatcher;
+    PluginWindow window;
+    int next;
+    [DllImport("user32.dll")]
+    static extern bool InvalidateRect(IntPtr window, IntPtr rect, bool erase);
+
+    void Refresh() {
+        try {
+            using (var client = Process.GetProcessById(pid)) {
+                var handle = client.MainWindowHandle;
+                if (handle != IntPtr.Zero) InvalidateRect(handle, IntPtr.Zero, false);
+            }
+        } catch (ArgumentException) {}
+        catch (InvalidOperationException) {}
+    }
+
+    internal PluginSession(string data, MemoryMappedViewAccessor view, int pid) {
+        this.view = view;
+        this.pid = pid;
+        linksUnavailable = view.ReadInt32(Base+28) == -1;
+        directory = Path.Combine(data, "Plugins");
+        ui = new Thread(Run) { IsBackground = true };
+        ui.SetApartmentState(ApartmentState.STA);
+        ui.Start();
+    }
+
+    void Run() {
+        dispatcher = Dispatcher.CurrentDispatcher;
+        Thread worker = null;
+        try {
+            view.Write(Base, 0);
+            if (!linksUnavailable) view.Write(Base+28, 0);
+            view.Write(Base+16, view.ReadInt32(Base+12));
+            view.Write(Base+24, 0);
+            Phoenix.Regular(Path.GetDirectoryName(directory));
+            for (int i = 0; i < Slots; ++i) {
+                if (view.ReadByte(Cards + i*384 + 4) != 0) next = i+1;
+                view.Write(Cards + i*384, 0);
+            }
+            if (Directory.Exists(directory)) {
+                Phoenix.Regular(directory);
+                foreach (string file in Directory.EnumerateFiles(directory, "cordplus-community-*.json")) {
+                    if (next == Slots || stop.WaitOne(0)) break;
+                    try {
+                        var p = CommunityPlugin.Load(file);
+                        int index = Publish(p);
+                        if (p.Enabled && !linksUnavailable) Enable(index, true);
+                    } catch (Exception) { Error(); }
+                }
+            }
+            if (!linksUnavailable) {
+                worker = new Thread(Serve) { IsBackground = true };
+                worker.Start();
+            }
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(70) };
+            timer.Tick += (s,e) => {
+                if (stop.WaitOne(0)) {
+                    timer.Stop();
+                    if (window != null) window.Close();
+                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                    return;
+                }
+                int command = view.ReadInt32(Base+4);
+                if (command == view.ReadInt32(Base+8)) return;
+                try { Handle(command & 1023, (command & 1024) != 0); }
+                catch (Exception) { Error(); }
+                finally { view.Write(Base+8, command); }
+            };
+            timer.Start();
+            Dispatcher.Run();
+        } catch (Exception) { Error(); }
+        finally {
+            stop.Set();
+            if (worker != null && worker.IsAlive) worker.Join();
+            view.Write(Base, 0);
+            foreach (var script in scripts) if (script != null) script.Dispose();
+        }
+    }
+
+    void Error() {
+        view.Write(Base+24, 1);
+        Refresh();
+    }
+
+    void Handle(int action, bool value) {
+        int i = action & 63;
+        if (action == 512 || action >= 704) {
+            if (window != null) { window.Activate(); return; }
+            var plugin = action == 512 ? null : plugins[i];
+            if (action != 512 && plugin == null) return;
+            window = new PluginWindow(this, plugin);
+            window.Closed += (s,e) => window = null;
+            using (var client = Process.GetProcessById(pid))
+                new WindowInteropHelper(window).Owner = client.MainWindowHandle;
+            window.Show();
+            window.Activate();
+        } else if (action >= 576 && plugins[i] != null) {
+            if (action < 640) {
+                if (!failed[i] && !linksUnavailable) Enable(i, value);
+            }
+            else {
+                bool was = plugins[i].Favorite;
+                plugins[i].Favorite = value;
+                try { plugins[i].Save(directory, true); }
+                catch { plugins[i].Favorite = was; throw; }
+                Flags(i);
+            }
+        }
+    }
+
+    void Write(int offset, string text) {
+        byte[] bytes = CommunityPlugin.Utf8.GetBytes(text);
+        view.WriteArray(offset, bytes, 0, bytes.Length);
+        view.Write(offset + bytes.Length, (byte)0);
+    }
+
+    int Publish(CommunityPlugin p) {
+        int i = next++, card = Cards + 384*i;
+        plugins[i] = p;
+        Write(card+4, p.Name);
+        Write(card+68, p.Description);
+        Write(card+260, "cordplus-custom-" + i);
+        Write(card+288, "cordplus-tile-custom-" + i);
+        Write(card+316, "cordplus-gear-custom-" + i);
+        Write(card+344, "cordplus-star-custom-" + i);
+        Flags(i);
+        return i;
+    }
+
+    void Flags(int i) {
+        var p = plugins[i];
+        Thread.MemoryBarrier();
+        // Keep the user's choice on disk across a temporarily unavailable API.
+        int state = linksUnavailable ? 16 : failed[i] ? 8 : scripts[i] != null ? 2 : 0;
+        view.Write(Cards + 384*i, p == null ? 0 : 1 | state | (p.Favorite ? 4 : 0));
+        view.Write(Base, Array.Exists(scripts, s => s != null) ? 1 : 0);
+        Refresh();
+    }
+
+    void Enable(int index, bool enabled) {
+        var p = plugins[index];
+        CommunityScript fresh = null;
+        if (enabled && !linksUnavailable && !failed[index]) {
+            if (scripts[index] == null && Array.FindAll(scripts, s => s != null).Length >= 8)
+                throw new InvalidOperationException("Up to eight community plugins can run at once.");
+            try { fresh = new CommunityScript(directory, p); }
+            catch {
+                if (scripts[index] != null) throw;
+                failed[index] = true;
+                Flags(index);
+                return;
+            }
+        }
+        bool was = p.Enabled;
+        p.Enabled = enabled;
+        try { p.Save(directory, true); }
+        catch {
+            if (fresh != null) fresh.Dispose();
+            if (enabled) { p.Enabled = was; throw; }
+            Error();
+        }
+        var previous = Interlocked.Exchange(ref scripts[index], fresh);
+        if (enabled) view.Write(Base+24, 0);
+        Flags(index);
+        if (previous != null) previous.Dispose();
+    }
+
+    internal CommunityPlugin Find(string id) {
+        return Array.Find(plugins, p => p != null && p.Id == id);
+    }
+
+    internal void Install(CommunityPlugin p, CommunityPlugin previous) {
+        if (next >= Slots) throw new InvalidOperationException("No free slots. Remove unused plugins and restart Discord.");
+        if (Find(p.Id) != previous || (previous != null && p.Id != previous.Id))
+            throw new InvalidOperationException("This plugin ID is already in use or does not match.");
+        Directory.CreateDirectory(directory);
+        Phoenix.Regular(directory);
+        if (previous != null) {
+            p.Favorite = previous.Favorite;
+            foreach (var pair in previous.Settings)
+                if (p.Labels.ContainsKey(pair.Key)) p.Settings[pair.Key] = pair.Value;
+        }
+        using (var test = new CommunityScript(directory, p))
+            test.Filter(new[]{"example.com","utm_source"});
+        p.Enabled = false;
+        p.Save(directory, previous != null);
+        if (previous != null) Retire(previous);
+        Publish(p);
+    }
+
+    internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices) {
+        var old = p.Settings;
+        p.Settings = choices;
+        try { Enable(Array.IndexOf(plugins, p), p.Enabled); }
+        catch { p.Settings = old; throw; }
+    }
+
+    void Retire(CommunityPlugin p) {
+        int i = Array.IndexOf(plugins,p);
+        var script = Interlocked.Exchange(ref scripts[i], null);
+        plugins[i] = null;
+        Flags(i);
+        if (script != null) script.Dispose();
+    }
+
+    internal void Uninstall(CommunityPlugin p) {
+        Phoenix.Regular(directory);
+        Phoenix.Regular(p.FileName(directory));
+        File.Delete(p.FileName(directory));
+        Retire(p);
+    }
+
+    internal static bool Protected(string[] parts) {
+        foreach (var key in parts) {
+            if (key == "sig" || key == "signature" || key == "token" || key == "access_token" ||
+                key == "expires" || key == "policy" || key == "hmac" || key == "hash" ||
+                key == "key-pair-id" || key == "hm" || key.StartsWith("x-amz-") ||
+                key.StartsWith("x-goog-")) return true;
+        }
+        return false;
+    }
+
+    ulong Filter(string[] parts) {
+        if (Protected(parts)) return 0;
+        ulong mask = 0;
+        for (int i = 0; i < Slots; ++i) {
+            var script = Volatile.Read(ref scripts[i]);
+            if (script == null) continue;
+            try { mask |= script.Filter(parts); }
+            catch (Exception) {
+                int index = i;
+                dispatcher.BeginInvoke(new Action(() => {
+                    if (scripts[index] != script) return;
+                    failed[index] = true;
+                    Enable(index, false);
+                }));
+                // Other isolated scripts can still filter this same link.
+                continue;
+            }
+        }
+        return mask;
+    }
+
+    void Serve() {
+        try {
+            using (var request = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CordPlus.Links." + pid))
+            using (var reply = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CordPlus.Reply." + pid)) {
+                var events = new WaitHandle[]{stop, request};
+                var buffer = new byte[4096];
+                view.Write(Base+28, 1);
+                while (WaitHandle.WaitAny(events) == 1) {
+                    int n = view.ReadInt32(Base+12), size = view.ReadInt32(Base+20);
+                    if (view.ReadInt32(Base+16) == n) continue;
+                    ulong mask = 0;
+                    if (size > 0 && size <= buffer.Length) {
+                        view.ReadArray(Base+40, buffer, 0, size);
+                        mask = Filter(System.Text.Encoding.ASCII.GetString(buffer,0,size).Split('\n'));
+                        Array.Clear(buffer,0,size);
+                        view.WriteArray(Base+40, buffer, 0, size);
+                    }
+                    view.Write(Base+32, mask);
+                    Thread.MemoryBarrier();
+                    view.Write(Base+16, n);
+                    reply.Set();
+                }
+            }
+        } catch (Exception) { Error(); }
+        finally { view.Write(Base+28, 0); }
+    }
+
+    public void Dispose() {
+        stop.Set();
+        ui.Join();
+        stop.Dispose();
+    }
+}
