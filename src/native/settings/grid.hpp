@@ -113,6 +113,22 @@ __declspec(noinline) static void sourceLabel(Div* tile, bool custom, bool update
     append(tile, &result);
 }
 
+__declspec(noinline) static void updatedRow(Div* card, Div* row) {
+    Div column, labeled;
+    stack(&column, true, 4);
+    length(DivStyle(&column), Style::Width, 0);
+    grow(&column);
+    fullWidth(row);
+    append(&column, row);
+    auto text = literal("Update available");
+    Label label;
+    MakeLabel(&label, 0x12, &text, &SettingsLocation);
+    label.tone = 10;
+    label.rgba = 0x42c995ff;
+    AddLabel(&labeled, &column, &label);
+    append(card, &labeled);
+}
+
 __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Query query, unsigned index,
                                            TileInfo info) {
     if (!query.matches(info.name.text, info.name.size) &&
@@ -144,9 +160,6 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     }
     Div row, card, result, tile;
     SwitchDiv(&row, &control);
-    // Let the switch row grow into the space left by the glyph and padding.
-    length(DivStyle(&row), Style::Width, 0);
-    grow(&row);
     tileSlot(&tile);
     stack(&card, false, 10);
     fullWidth(&card);
@@ -155,7 +168,13 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     if (!blocked) style[Style::Cursor] = Style::Pointer;
     grow(&card);
     pluginIcon(&card, info.icon, blocked);
-    append(&card, &row);
+    if (flags & 32) {
+        updatedRow(&card, &row);
+    } else {
+        length(DivStyle(&row), Style::Width, 0);
+        grow(&row);
+        append(&card, &row);
+    }
     surface(&result, &card);
     // Give the painted Div a stable ID distinct from the nested switch.
     DivId(&card, &result, info.tile.text, info.tile.size);

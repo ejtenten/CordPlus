@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 
@@ -27,11 +26,7 @@ internal sealed class PluginWindow : Window
         this.session = session;
         using (var stream = typeof(PluginWindow).Assembly.GetManifestResourceStream("CordPlus.PluginWindow"))
             root = (Border)XamlReader.Load(stream);
-        Content = new Viewbox {
-            Child = root, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12)
-        };
+        SettingsPopup.Attach(this, root);
         actions = (StackPanel)root.FindName("Actions");
         body = (StackPanel)root.FindName("Body");
         heading = (TextBlock)root.FindName("Heading");
@@ -40,14 +35,6 @@ internal sealed class PluginWindow : Window
         SizeChanged += (s,e) => FitSource();
         ((Button)root.FindName("Dismiss")).Click += (s,e) => Close();
         Title = "CordPlus - Custom Plugins";
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Ink("#99000000");
-        ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        SourceInitialized += (s,e) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)
-            .AddHook(BackgroundEditor.LockPosition);
         PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) Close(); };
         Closed += (s,e) => closed = true;
         if (plugin == null) Add(); else Settings(plugin);
@@ -206,7 +193,7 @@ internal sealed class PluginWindow : Window
             var plugin = await session.FetchUpdate(installed);
             if (closed) return;
             if (plugin == null) Message("This plugin is up to date.");
-            else Review(plugin, fromSettings ? (Action)(() => Settings(installed)) : Close);
+            else Review(plugin, fromSettings ? (Action)(() => Settings(installed)) : Close, installed);
         }, fromSettings);
     }
 
@@ -237,10 +224,12 @@ internal sealed class PluginWindow : Window
         Row("Community  ·  " + p.Author + "  ·  v" + p.Version, p.Description, "View Code", () => Source(p,back));
     }
 
-    void Review(CommunityPlugin p, Action back) {
+    void Review(CommunityPlugin p, Action back, CommunityPlugin updating = null) {
         Page(p.Name);
-        Details(p, () => Review(p,back));
+        Details(p, () => Review(p,back,updating));
         var previous = session.Find(p.Id);
+        if (updating != null && previous != updating)
+            throw new InvalidOperationException("The installed plugin changed. Check for updates again.");
         bool replaceUnreadable = previous == null && session.HasRecord(p);
         Section("Permissions");
         foreach (var grant in p.Grants) {
@@ -255,9 +244,11 @@ internal sealed class PluginWindow : Window
             " by " + previous.Author + " from " + previous.Source + ".");
         if (replaceUnreadable)
             Label(body,"A saved copy with this ID could not be loaded. Replacing it resets its settings.",true);
-        Label(body, "Installation tests the plugin in isolation and leaves it switched off.");
+        Label(body, updating != null
+            ? "CordPlus tests the update in isolation and keeps this plugin switched " + (previous.Enabled ? "on." : "off.")
+            : "Installation tests the plugin in isolation and leaves it switched off.");
         ButtonFor(Footer(back), previous == null && !replaceUnreadable ? "Install" : "Replace Plugin", () => {
-            session.Install(p, previous, replaceUnreadable);
+            session.Install(p, previous, replaceUnreadable, updating != null);
             Close();
         }, true);
     }
@@ -323,7 +314,7 @@ internal sealed class PluginWindow : Window
             body.Children.Add(box);
             boxes.Add(pair.Key, box);
         }
-        Section("Permissions");
+        if (!p.UpdateOnly) Section("Permissions");
         foreach (var grant in p.Grants) {
             Label(body,grant,true);
             Label(body,CommunityPlugin.Access[grant]);

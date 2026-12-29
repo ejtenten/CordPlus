@@ -25,6 +25,7 @@ internal sealed class CommunityPlugin
     internal readonly Dictionary<string, string> Labels = new Dictionary<string, string>();
     internal readonly Dictionary<string, int[]> Ranges = new Dictionary<string, int[]>();
     internal string[] Grants;
+    internal bool UpdateOnly { get { return Grants.Length == 0; } }
     internal bool Allows(string name) { return Array.IndexOf(Grants, name) >= 0; }
     internal bool UsesLinks { get { return Allows("links.removeParams") || Allows("links.inspect"); } }
 
@@ -62,6 +63,10 @@ internal sealed class CommunityPlugin
     }
 
     internal static CommunityPlugin Parse(string code, string source) {
+        return ReadHeader(code, source, false);
+    }
+
+    static CommunityPlugin ReadHeader(string code, string source, bool identityOnly) {
         if (String.IsNullOrEmpty(code) || Utf8.GetByteCount(code) > Limit || code.IndexOf('\0') >= 0)
             throw new InvalidDataException("Expected a UTF-8 plugin up to 64 KB.");
         var plugin = new CommunityPlugin { Code = code, Source = source, Settings = new Dictionary<string,bool>() };
@@ -70,6 +75,8 @@ internal sealed class CommunityPlugin
             string line;
             while ((line = reader.ReadLine()) != null && line.StartsWith("// @", StringComparison.Ordinal)) {
                 string[] parts = line.Substring(4).Split(new[]{' '}, 2);
+                if (identityOnly && parts[0] != "id" && parts[0] != "name" && parts[0] != "author" &&
+                    parts[0] != "version" && parts[0] != "description") continue;
                 if (parts.Length != 2 || !Regex.IsMatch(parts[1], @"\A[\p{L}\p{N}\p{P}\p{Sm} ]{1,160}\z"))
                     throw new InvalidDataException("Invalid plugin header.");
                 if (parts[0] == "range") {
@@ -97,8 +104,12 @@ internal sealed class CommunityPlugin
         plugin.Author = Require(fields, "author", @".{1,40}");
         plugin.Version = Require(fields, "version", @"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}");
         plugin.Description = Require(fields, "description", @".{1,150}");
-        plugin.Permissions = Require(fields, "permissions", @"[a-zA-Z.,]+");
-        plugin.CheckAccess();
+        if (identityOnly) {
+            plugin.Grants = new string[0];
+        } else {
+            plugin.Permissions = Require(fields, "permissions", @"[a-zA-Z.,]+");
+            plugin.CheckAccess();
+        }
         if (fields.Count != 0 || Utf8.GetByteCount(plugin.Name) >= 64 || Utf8.GetByteCount(plugin.Description) >= 192)
             throw new InvalidDataException("Unknown header field or plugin text too long.");
         return plugin;
@@ -144,11 +155,21 @@ internal sealed class CommunityPlugin
         using (var file = File.OpenRead(path)) {
             if (file.Length > 512 * 1024) throw new InvalidDataException();
             var data = (CommunityPlugin)new DataContractJsonSerializer(typeof(CommunityPlugin)).ReadObject(file);
-            var p = Parse(data.Code, data.Source);
+            CommunityPlugin p;
+            try {
+                p = Parse(data.Code, data.Source);
+            } catch (InvalidDataException) {
+                // Installed copies can outlive their header format. Keep the identity
+                // for update checks only. Imports and downloads always use strict Parse.
+                p = ReadHeader(data.Code, data.Source, true);
+                p.Settings = data.Settings;
+                p.Numbers = data.Numbers;
+                p.Storage = data.Storage;
+            }
             if (p.FileName(Path.GetDirectoryName(path)) != path) throw new InvalidDataException();
             p.Enabled = data.Enabled;
             p.Favorite = data.Favorite;
-            p.Restore(data);
+            if (!p.UpdateOnly) p.Restore(data);
             return p;
         }
     }

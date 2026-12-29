@@ -8,6 +8,43 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using Microsoft.Win32;
 
+internal static class SettingsPopup
+{
+    internal static void Attach(Window window, FrameworkElement panel)
+    {
+        var host = new Viewbox {
+            Child = panel, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12)
+        };
+        window.Content = host;
+        window.WindowStyle = WindowStyle.None;
+        window.AllowsTransparency = true;
+        window.Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
+        window.ResizeMode = ResizeMode.NoResize;
+        window.ShowInTaskbar = false;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.SourceInitialized += (s, e) =>
+            HwndSource.FromHwnd(new WindowInteropHelper(window).Handle).AddHook(LockPosition);
+        // Only a new press on the dimmed area cancels. Dragging out of a control does not.
+        window.PreviewMouseDown += (s, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left || Mouse.Captured != null) return;
+            var target = e.OriginalSource as Visual;
+            if (target == null || target == host || host.IsAncestorOf(target)) return;
+            e.Handled = true;
+            window.Close();
+        };
+    }
+
+    // Block the system menu's Move command as well as title-bar dragging.
+    static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
+    {
+        if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
+        return IntPtr.Zero;
+    }
+}
+
 internal sealed class BackgroundEditor : Window
 {
     internal readonly Grid Scene;
@@ -33,13 +70,7 @@ internal sealed class BackgroundEditor : Window
         using (var stream = typeof(BackgroundEditor).Assembly.GetManifestResourceStream("CordPlus.Background"))
             Scene = (Grid)XamlReader.Load(stream);
         Title = "ImageBackground · CordPlus";
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
-        ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        SourceInitialized += (s, e) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(LockPosition);
+        SettingsPopup.Attach(this, Scene);
         Preview = new DiscordPreview(draft, Refresh);
         RenderOptions.SetBitmapScalingMode(Preview, BitmapScalingMode.HighQuality);
         Find<Border>("PreviewHost").Child = Preview;
@@ -96,19 +127,7 @@ internal sealed class BackgroundEditor : Window
         Refresh();
         if (current.SkippedFiles)
             Error("Unsupported files or files over 5 MB were skipped. Apply will remove them from this layout.");
-        Content = new Viewbox {
-            Child = Scene, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12)
-        };
         SetClientLayout(layout);
-    }
-
-    // Block the system menu's Move command as well as title-bar dragging.
-    internal static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
-    {
-        if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
-        return IntPtr.Zero;
     }
 
     void SyncChanged(object sender, RoutedEventArgs e)

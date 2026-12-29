@@ -27,6 +27,7 @@ internal sealed class CommunityScript : IDisposable
     bool faulted, disposed;
 
     internal CommunityScript(string directory, CommunityPlugin plugin, long seconds = 0, int window = 0, int count = 0) {
+        if (plugin.UpdateOnly) throw new InvalidDataException("This plugin needs an update.");
         this.plugin = plugin;
         file = Path.Combine(directory, "host-" + Guid.NewGuid().ToString("N") + ".exe");
         Phoenix.Regular(directory);

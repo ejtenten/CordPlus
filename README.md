@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <code>v0.7.2</code> <code>Windows x64</code> <code>C++ / C# / JavaScript</code>
+  <code>v0.7.3</code> <code>Windows x64</code> <code>C++ / C# / JavaScript</code>
 </p>
 
 <p align="center">
@@ -62,7 +62,7 @@ From the project root, run the build in PowerShell.
 .\build.ps1
 ```
 
-The build creates `CordPlus-0_7_2.exe` next to the script and leaves your Discord installation untouched.
+The build creates `CordPlus-0_7_3.exe` next to the script and leaves your Discord installation untouched.
 
 ## Custom plugins
 

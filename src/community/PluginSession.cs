@@ -93,7 +93,7 @@ internal sealed class PluginSession : IDisposable
                     try {
                         var p = CommunityPlugin.Load(file);
                         int index = Publish(p);
-                        if (p.Enabled && !Blocked(p)) Enable(index, true);
+                        if (p.Enabled && !p.UpdateOnly && !Blocked(p)) Enable(index, true);
                     } catch (Exception) { Error(); }
                 }
             }
@@ -291,9 +291,11 @@ internal sealed class PluginSession : IDisposable
         view.Write(offset + bytes.Length, (byte)0);
     }
 
-    int Publish(CommunityPlugin p) {
+    int Publish(CommunityPlugin p, CommunityScript active = null) {
         int i = next++, card = Cards + 384*i;
         plugins[i] = p;
+        failed[i] = p.UpdateOnly;
+        Interlocked.Exchange(ref scripts[i], active);
         Write(card+4, p.Name);
         Write(card+68, p.Description);
         Write(card+260, "cordplus-custom-" + i);
@@ -428,17 +430,29 @@ internal sealed class PluginSession : IDisposable
         } catch (Exception) { failed[i] = true; }
     }
 
+    int CountAfterStart(bool replacingActive) {
+        int count = ActiveCount() + (replacingActive ? 0 : 1);
+        if (count > 8)
+            throw new InvalidOperationException("Up to eight community plugins can run at once.");
+        return count;
+    }
+
+    CommunityScript StartActive(CommunityPlugin p, int count) {
+        if (p.Allows("client.window")) windowState = ReadWindow();
+        var script = new CommunityScript(directory, p, Seconds, windowState, count);
+        script.NextTick = Seconds + script.Frame.Interval;
+        script.LastSave = Seconds;
+        return script;
+    }
+
     void Enable(int index, bool enabled) {
         var p = plugins[index];
+        if (p.UpdateOnly) return;
         CommunityScript fresh = null;
         if (enabled && !Blocked(p) && !failed[index]) {
-            if (scripts[index] == null && ActiveCount() >= 8)
-                throw new InvalidOperationException("Up to eight community plugins can run at once.");
+            int count = CountAfterStart(scripts[index] != null);
             try {
-                if (p.Allows("client.window")) windowState = ReadWindow();
-                fresh = new CommunityScript(directory, p, Seconds, windowState, ActiveCount() + (scripts[index] == null ? 1 : 0));
-                fresh.NextTick = Seconds + fresh.Frame.Interval;
-                fresh.LastSave = Seconds;
+                fresh = StartActive(p, count);
             }
             catch {
                 if (scripts[index] != null) throw;
@@ -472,10 +486,15 @@ internal sealed class PluginSession : IDisposable
         return File.Exists(p.FileName(directory));
     }
 
-    internal void Install(CommunityPlugin p, CommunityPlugin previous, bool replaceUnreadable = false) {
-        if (next >= Slots) throw new InvalidOperationException("No free slots. Remove unused plugins and restart Discord.");
+    internal void Install(CommunityPlugin p, CommunityPlugin previous, bool replaceUnreadable = false, bool update = false) {
         if (Find(p.Id) != previous || (previous != null && p.Id != previous.Id))
             throw new InvalidOperationException("This plugin ID is already in use or does not match.");
+        if (update && (previous == null || new Version(p.Version) <= new Version(previous.Version)))
+            throw new InvalidOperationException("This update is no longer newer than the installed plugin.");
+        // GPUI borrows the card strings. A normal version bump can keep the same slot.
+        int old = previous == null ? -1 : Array.IndexOf(plugins,previous);
+        bool reuse = update && previous.Name == p.Name && previous.Description == p.Description;
+        if (!reuse && next >= Slots) throw new InvalidOperationException("No free slots. Remove unused plugins and restart Discord.");
         Directory.CreateDirectory(directory);
         Phoenix.Regular(directory);
         if (previous != null) {
@@ -484,12 +503,34 @@ internal sealed class PluginSession : IDisposable
         }
         using (var test = new CommunityScript(directory, p))
             if (test.UsesLinks) test.Filter(new[]{"example.com","utm_source"});
-        p.Enabled = false;
-        p.Save(directory, previous != null || replaceUnreadable);
-        if (previous != null) Retire(previous);
-        Publish(p);
+        // Only a reviewed catalog update may resume an enabled plugin. Prepare
+        // the replacement before changing the file or disturbing a running copy.
+        p.Enabled = update && previous.Enabled;
+        CommunityScript fresh = null;
+        try {
+            if (p.Enabled && !Blocked(p)) {
+                fresh = StartActive(p, CountAfterStart(scripts[old] != null));
+                if (p.Storage != null) p.Storage = fresh.Frame.Values;
+            }
+            p.Save(directory, previous != null || replaceUnreadable);
+        } catch {
+            if (fresh != null) fresh.Dispose();
+            throw;
+        }
+        CommunityScript retired = null;
+        if (reuse) {
+            retired = Interlocked.Exchange(ref scripts[old], fresh);
+            plugins[old] = p;
+            failed[old] = false;
+            updates[old] = false;
+            Flags(old);
+        } else {
+            if (previous != null) retired = Detach(old);
+            Publish(p, fresh);
+        }
         LibraryStatus();
         Refresh();
+        if (retired != null) retired.Dispose();
     }
 
     internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices, Dictionary<string,int> numbers) {
@@ -501,19 +542,19 @@ internal sealed class PluginSession : IDisposable
         catch { p.Settings = old; p.Numbers = oldNumbers; throw; }
     }
 
-    void Retire(CommunityPlugin p) {
-        int i = Array.IndexOf(plugins,p);
+    CommunityScript Detach(int i) {
         var script = Interlocked.Exchange(ref scripts[i], null);
         plugins[i] = null;
         Flags(i);
-        if (script != null) script.Dispose();
+        return script;
     }
 
     internal void Uninstall(CommunityPlugin p) {
         Phoenix.Regular(directory);
         Phoenix.Regular(p.FileName(directory));
         File.Delete(p.FileName(directory));
-        Retire(p);
+        var script = Detach(Array.IndexOf(plugins,p));
+        if (script != null) script.Dispose();
         LibraryStatus();
         Refresh();
     }
