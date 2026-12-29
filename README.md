@@ -70,7 +70,7 @@ Write your own JavaScript with `definePlugin()`. Start with [ClearLinks](communi
 
 Open **Plugins** and scroll to **Community Plugins** to browse the library. To import a local `.plugin.js` file or a direct HTTPS link, choose **Custom Plugins → + Add Plugin**.
 
-<sub>Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.</sub>
+Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.
 
 ---
 
