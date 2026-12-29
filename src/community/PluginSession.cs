@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -19,7 +20,13 @@ internal sealed class PluginSession : IDisposable
     readonly bool linksUnavailable;
     readonly LibraryItem[] library = new LibraryItem[BadgeView.LibrarySlots];
     readonly LibraryItem[] assigned = new LibraryItem[BadgeView.LibrarySlots];
-    bool loading;
+    readonly bool[] updates = new bool[Slots];
+    const long CheckIntervalMs = 5 * 60 * 1000, RetryIntervalMs = 30000;
+    readonly LibraryClient catalog;
+    readonly Func<long> clock;
+    long lastCheck = -CheckIntervalMs;
+    LibraryItem[] published;
+    Task<LibraryItem[]> pendingCatalog;
     int lastRequest;
     readonly MemoryMappedViewAccessor view;
     readonly string directory;
@@ -46,7 +53,10 @@ internal sealed class PluginSession : IDisposable
         catch (InvalidOperationException) {}
     }
 
-    internal PluginSession(string data, MemoryMappedViewAccessor view, int pid) {
+    internal PluginSession(string data, MemoryMappedViewAccessor view, int pid,
+                           LibraryClient catalog, Func<long> clock = null) {
+        this.catalog = catalog;
+        this.clock = clock ?? Badges.GetTickCount64;
         this.view = view;
         this.pid = pid;
         linksUnavailable = view.ReadInt32(Base+28) == -1;
@@ -96,17 +106,16 @@ internal sealed class PluginSession : IDisposable
                 }
                 try {
                     if (window != null) FitWindow();
-                    int request = view.ReadInt32(BadgeView.Library);
-                    if (!loading && request != lastRequest) {
-                        lastRequest = request;
-                        LoadLibrary();
-                    }
+                    if (catalog != null) PollCatalog();
                 } catch (Exception) { Error(); }
                 int command = view.ReadInt32(Base+4);
                 if (command == view.ReadInt32(Base+8)) return;
+                bool failedCommand = false;
                 try { Handle(command & 1023, (command & 1024) != 0); }
-                catch (Exception) { Error(); }
-                finally { view.Write(Base+8, command); }
+                catch (Exception) { failedCommand = true; }
+                // Clear any optimistic star before asking the UI to show a save failure.
+                view.Write(Base+8, command);
+                if (failedCommand) Error();
             };
             timer.Start();
             Dispatcher.Run();
@@ -128,21 +137,56 @@ internal sealed class PluginSession : IDisposable
         return BadgeView.Library + 8 + BadgeView.LibraryStride * slot;
     }
 
+    // Reuse the existing dispatcher tick. A page visit can retry a failed
+    // check after 30 seconds; opening it repeatedly never bypasses the limit.
+    void PollCatalog() {
+        int request = view.ReadInt32(BadgeView.Library);
+        bool opened = request != lastRequest;
+        lastRequest = request;
+        long interval = opened && published == null ? RetryIntervalMs : CheckIntervalMs;
+        if (clock() - lastCheck >= interval) LoadLibrary();
+    }
+
     async void LoadLibrary() {
-        loading = true;
+        try { await RefreshCatalog(); }
+        catch (Exception) { Error(); }
+    }
+
+    // A settings click can arrive while the Plugins page is still loading.
+    Task<LibraryItem[]> RefreshCatalog() {
+        if (pendingCatalog == null || pendingCatalog.IsCompleted) pendingCatalog = ReadCatalog();
+        return pendingCatalog;
+    }
+
+    async Task<LibraryItem[]> ReadCatalog() {
+        lastCheck = clock();
+        LibraryItem[] items;
         try {
-            LibraryItem[] items;
-            bool offline = false;
-            try {
-                var data = await CommunityPlugin.Download(LibraryItem.Root + "catalog.json");
-                items = LibraryItem.Parse(data);
-            } catch (Exception) {
-                items = new[]{LibraryItem.Example()};
-                offline = true;
-            }
-            if (!stop.WaitOne(0)) PublishLibrary(items, offline);
-        } catch (Exception) { Error(); }
-        finally { loading = false; }
+            items = await catalog.Check();
+        } catch (Exception) {
+            // A transient failure must not discard a previously verified catalog.
+            if (!stop.WaitOne(0) && published == null && view.ReadInt32(BadgeView.Library+4) != 2)
+                PublishLibrary(new[]{LibraryItem.Example()}, true);
+            return null;
+        }
+        if (!stop.WaitOne(0) && items != published) {
+            PublishLibrary(items, false);
+            published = items;
+        }
+        return items;
+    }
+
+    internal async Task<CommunityPlugin> FetchUpdate(CommunityPlugin installed) {
+        var entries = await RefreshCatalog();
+        if (entries == null) throw new InvalidDataException("Could not check the GitHub catalog. Try again later.");
+        var item = Array.Find(entries, entry => entry.id == installed.Id);
+        if (item == null) throw new InvalidDataException("This plugin isn't listed in Community Plugins.");
+        if (!item.IsUpdateFor(installed)) return null;
+        return await catalog.Fetch(item);
+    }
+
+    internal Task<CommunityPlugin> FetchPlugin(LibraryItem item) {
+        return item.bundled == null ? catalog.Fetch(item) : Task.FromResult(item.bundled);
     }
 
     // GPUI may borrow captions past a render. Reuse an existing slot only
@@ -174,11 +218,16 @@ internal sealed class PluginSession : IDisposable
 
     void LibraryStatus() {
         Thread.MemoryBarrier();
+        Array.Clear(updates, 0, updates.Length);
         for (int i = 0; i < library.Length; ++i) {
             var item = library[i];
             var installed = item == null ? null : Find(item.id);
-            view.Write(Entry(i), item == null ? 0 : installed == null ? 1 : installed.Version == item.version ? 3 : 2);
+            bool newer = installed != null && item.IsUpdateFor(installed);
+            if (newer) updates[Array.IndexOf(plugins, installed)] = true;
+            view.Write(Entry(i), item == null ? 0 : installed == null ? 1 : newer ? 2 : 3);
         }
+        for (int i = 0; i < Slots; ++i)
+            if (plugins[i] != null) CardFlags(i);
     }
 
     void FitWindow() {
@@ -238,12 +287,16 @@ internal sealed class PluginSession : IDisposable
         return i;
     }
 
-    void Flags(int i) {
+    void CardFlags(int i) {
         var p = plugins[i];
         Thread.MemoryBarrier();
         // Keep the user's choice on disk across a temporarily unavailable API.
         int state = linksUnavailable ? 16 : failed[i] ? 8 : scripts[i] != null ? 2 : 0;
-        view.Write(Cards + 384*i, p == null ? 0 : 1 | state | (p.Favorite ? 4 : 0));
+        view.Write(Cards + 384*i, p == null ? 0 : 1 | state | (p.Favorite ? 4 : 0) | (updates[i] ? 32 : 0));
+    }
+
+    void Flags(int i) {
+        CardFlags(i);
         view.Write(Base, Array.Exists(scripts, s => s != null) ? 1 : 0);
         Refresh();
     }

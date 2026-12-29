@@ -98,7 +98,8 @@ internal static class Badges
         using (var view = mapping.CreateViewAccessor(0, BadgeView.Capacity))
         using (var http = BadgeProtocol.CreateClient())
         using (var owner = Process.GetProcessById(pid))
-        using (var plugins = new PluginSession(phoenix.Data, view, pid))
+        using (var catalog = new LibraryClient())
+        using (var plugins = new PluginSession(phoenix.Data, view, pid, catalog))
         {
             // Each thread waits on its own handle. Keep the mapping and HTTP client
             // alive until the presence worker finishes its last withdrawal.

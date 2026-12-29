@@ -45,16 +45,29 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     bool favorites = false;
     for (unsigned i = 0; i < CP_COUNT; ++i)
         favorites |= Plugins.favorite[i];
-    if (favorites) pluginSection(&parent, ctx, query, true);
-    pluginSection(&parent, ctx, query, false);
 #else
     (void)window;
-    (void)ctx;
     Query query = {};
-    sectionText(&parent, "CordPlus Plugins");
-    sectionText(&parent, "No plugins found", true);
+    bool favorites = false;
 #endif
-    communitySection(&parent, ctx, query);
+    // Take one snapshot so a star change cannot duplicate a tile between sections.
+    Word custom = 0, starred = 0;
+    if (Badges.view) {
+        auto& state = Badges.view->community;
+        // The click notifies GPUI before the helper saves the star. Use its
+        // target until the helper acknowledges success or rolls back a failed save.
+        unsigned command = state.command;
+        unsigned pendingAction = command != state.handled ? (command & 1023) : 0;
+        for (unsigned i = 0; i < 64; ++i) {
+            unsigned flags = state.cards[i].flags;
+            if (!(flags & 1)) continue;
+            bool selected = pendingAction == communityStar + i ? (command & 1024) != 0 : (flags & 4) != 0;
+            (selected ? starred : custom) |= Word(1) << i;
+        }
+    }
+    if (favorites || starred) pluginSection(&parent, ctx, query, true, starred);
+    pluginSection(&parent, ctx, query, false, 0);
+    communitySection(&parent, ctx, query, custom);
     librarySection(&parent, ctx, query);
     IntoAny(out, &parent);
 }

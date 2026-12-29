@@ -8,7 +8,7 @@
 
 // The card, gear and star are siblings. Each icon occludes the card's switch.
 __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned index, const char* id,
-                                            Word size, Panel panel = Panel::None) {
+                                            Word size, bool selected, Panel panel = Panel::None) {
     bool gear = panel != Panel::None;
     Div base, blocker, identified, button;
     stack(&base, false, 0);
@@ -24,7 +24,6 @@ __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned in
         length(style, Style::CornerRadii + 8 * i, 8);
     bool custom = index >= communityToggle;
     unsigned slot = index - communityToggle;
-    bool selected = custom ? (Badges.view->community.cards[slot].flags & 4) != 0 : Plugins.favorite[index];
     if (gear)
         icon(&base, "icons/Settings.svg", 0x969daaff, 22);
     else if (selected)
@@ -53,8 +52,10 @@ static void tileSlot(Div* slot) {
 struct PluginGrid {
     Div list, pair;
     unsigned count;
+    bool favorites;
 
-    void start() {
+    void start(bool isFavorites = false) {
+        favorites = isFavorites;
         count = 0;
         stack(&list, true, 12);
         fullWidth(&list);
@@ -88,9 +89,9 @@ struct TileInfo {
     SharedString id, tile, star, gear, name, description;
 };
 
-__declspec(noinline) static void sourceLabel(Div* tile, bool custom) {
+__declspec(noinline) static void sourceLabel(Div* tile, bool custom, bool update) {
     Div base, result;
-    stack(&base, false, 0);
+    stack(&base, false, 6);
     auto style = DivStyle(&base);
     style[Style::Position] = Style::Absolute;
     length(style, Style::Bottom, starInset);
@@ -103,11 +104,12 @@ __declspec(noinline) static void sourceLabel(Div* tile, bool custom) {
     if (custom) {
         label.tone = 2;
     } else {
-        auto color = label.body + 0x10 + Style::TextColor;
-        *reinterpret_cast<unsigned*>(color) = 1;
-        Color(reinterpret_cast<Hsla*>(color + 4), 0xff765eff);
+        // A theme tone overwrites the Div text style when Mana renders the label.
+        label.tone = 10;
+        label.rgba = 0xff765eff;
     }
     AddLabel(&result, &base, &label);
+    if (update) icon(&result, "icons/Download.svg", 0x42c995ff, 16);
     append(tile, &result);
 }
 
@@ -159,21 +161,39 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     DivId(&card, &result, info.tile.text, info.tile.size);
     if (click) PushClick(Interactivity(&card) + 0x2e8, click, Prefs.methods);
     append(&tile, &card);
-    sourceLabel(&tile, custom);
+    sourceLabel(&tile, custom, (flags & 32) != 0);
     if ((!blocked || custom) && info.panel != Panel::None)
-        tileButton(&tile, ctx, index, info.gear.text, info.gear.size, info.panel);
-    tileButton(&tile, ctx, index, info.star.text, info.star.size);
+        tileButton(&tile, ctx, index, info.gear.text, info.gear.size, grid->favorites, info.panel);
+    tileButton(&tile, ctx, index, info.star.text, info.star.size, grid->favorites);
     grid->add(&tile);
 }
 
-#if CP_COUNT
-__declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query query, bool favorites) {
+template <Word N> static SharedString cardString(const volatile char (&value)[N]) {
+    Word n = 0;
+    while (n < N && value[n]) ++n;
+    return {24, const_cast<const char*>(value), n};
+}
+
+__declspec(noinline) static void communityTiles(PluginGrid* grid, Context* ctx, Query query, Word slots) {
+    for (unsigned i = 0; slots; ++i, slots >>= 1) {
+        if (!(slots & 1)) continue;
+        auto& card = Badges.view->community.cards[i];
+        pluginTile(grid, ctx, query, communityToggle + i,
+                   {PluginIcon::Default, Panel::Community, cardString(card.id), cardString(card.tile),
+                    cardString(card.star), cardString(card.gear), cardString(card.name),
+                    cardString(card.description)});
+    }
+}
+
+__declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query query, bool favorites,
+                                              Word customFavorites) {
     if (favorites)
         sectionText(parent, "Favorites");
     else
         sectionText(parent, "CordPlus Plugins");
     PluginGrid grid;
-    grid.start();
+    grid.start(favorites);
+#if CP_COUNT
 #define CP_ROW(n, id, label, about, initial)                                                                 \
     if (Plugins.favorite[n] == favorites)                                                                    \
         pluginTile(&grid, ctx, query, n,                                                                     \
@@ -182,17 +202,12 @@ __declspec(noinline) static void pluginSection(Div* parent, Context* ctx, Query 
                     literal("cordplus-gear-" #id), literal(label), literal(about)});
     CP_EACH(CP_ROW)
 #undef CP_ROW
+#endif
+    if (favorites) communityTiles(&grid, ctx, query, customFavorites);
     grid.finish(parent);
 }
-#endif
 
-template <Word N> static SharedString cardString(const volatile char (&value)[N]) {
-    Word n = 0;
-    while (n < N && value[n]) ++n;
-    return {24, const_cast<const char*>(value), n};
-}
-
-__declspec(noinline) static void communitySection(Div* parent, Context* ctx, Query query) {
+__declspec(noinline) static void communitySection(Div* parent, Context* ctx, Query query, Word slots) {
     Div row, heading, result;
     stack(&row, false, 10);
     fullWidth(&row);
@@ -216,17 +231,7 @@ __declspec(noinline) static void communitySection(Div* parent, Context* ctx, Que
         sectionText(parent, "A community plugin failed. Check its settings.", true);
     PluginGrid grid;
     grid.start();
-    for (int pass = 1; pass >= 0; --pass) {
-        unsigned group = unsigned(pass) * 4;
-        for (unsigned i = 0; i < 64; ++i) {
-            auto& card = view->community.cards[i];
-            if ((card.flags & 5) != (1 | group)) continue;
-            pluginTile(&grid, ctx, query, communityToggle + i,
-                       {PluginIcon::Default, Panel::Community, cardString(card.id), cardString(card.tile),
-                        cardString(card.star), cardString(card.gear), cardString(card.name),
-                        cardString(card.description)});
-        }
-    }
+    communityTiles(&grid, ctx, query, slots);
     if (grid.count || query.size) grid.finish(parent);
 }
 

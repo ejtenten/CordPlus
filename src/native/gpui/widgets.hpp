@@ -120,10 +120,11 @@ static void sectionDivider(Div* row) {
 struct alignas(8) Label {
     Byte body[0x2d8];
     unsigned tone;
+    unsigned rgba; // Mana's explicit color payload (tone 10), after the theme selector.
 #ifdef CP_101652
-    Byte rest[0x328 - 0x2dc];
+    Byte rest[0x328 - 0x2e0];
 #else
-    Byte rest[0x310 - 0x2dc];
+    Byte rest[0x310 - 0x2e0];
 #endif
 };
 

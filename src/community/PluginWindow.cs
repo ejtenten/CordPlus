@@ -12,6 +12,8 @@ using System.Windows.Media;
 internal sealed class PluginWindow : Window
 {
     readonly PluginSession session;
+    readonly Border root;
+    TextBox sourceCode;
     readonly StackPanel body, actions;
     readonly TextBlock heading, notice;
     readonly ScrollViewer scroll;
@@ -21,7 +23,6 @@ internal sealed class PluginWindow : Window
 
     internal PluginWindow(PluginSession session, CommunityPlugin plugin) {
         this.session = session;
-        Border root;
         using (var stream = typeof(PluginWindow).Assembly.GetManifestResourceStream("CordPlus.PluginWindow"))
             root = (Border)XamlReader.Load(stream);
         Content = new Viewbox {
@@ -34,6 +35,7 @@ internal sealed class PluginWindow : Window
         heading = (TextBlock)root.FindName("Heading");
         notice = (TextBlock)root.FindName("Notice");
         scroll = (ScrollViewer)root.FindName("Scroll");
+        SizeChanged += (s,e) => FitSource();
         ((Button)root.FindName("Dismiss")).Click += (s,e) => Close();
         Title = "CordPlus - Custom Plugins";
         WindowStyle = WindowStyle.None;
@@ -50,6 +52,11 @@ internal sealed class PluginWindow : Window
     }
 
     void Page(string title) {
+        if (sourceCode != null) {
+            sourceCode = null;
+            root.Width = 444;
+            root.MaxHeight = 640;
+        }
         body.Children.Clear();
         actions.Children.Clear();
         heading.Text = title;
@@ -139,12 +146,16 @@ internal sealed class PluginWindow : Window
             ? ex.Message : "Could not load this plugin. Check its source, permissions and JavaScript.");
     }
 
-    async void LoadPage(Func<Task> run) {
+    async void LoadPage(Func<Task> run, bool lockSettings = false) {
         body.IsEnabled = false;
+        if (lockSettings) actions.IsEnabled = false;
         Message("Loading...");
         try { await run(); }
         catch (Exception ex) { Failure(ex); }
-        finally { body.IsEnabled = true; }
+        finally {
+            body.IsEnabled = true;
+            if (lockSettings) actions.IsEnabled = true;
+        }
     }
 
     void Add() {
@@ -175,19 +186,42 @@ internal sealed class PluginWindow : Window
         Page(item.name);
         Label(body, item.description);
         ButtonFor(actions, "Cancel", Close).Background = Brushes.Transparent;
+        var installed = session.Find(item.id);
+        if (installed != null) {
+            Update(installed);
+            return;
+        }
         LoadPage(async () => {
-            var plugin = await item.Fetch();
+            var plugin = await session.FetchPlugin(item);
             if (!closed) Review(plugin, Close);
         });
+    }
+
+    void Update(CommunityPlugin installed, bool fromSettings = false) {
+        LoadPage(async () => {
+            var plugin = await session.FetchUpdate(installed);
+            if (closed) return;
+            if (plugin == null) Message("This plugin is up to date.");
+            else Review(plugin, fromSettings ? (Action)(() => Settings(installed)) : Close);
+        }, fromSettings);
+    }
+
+    void FitSource() {
+        if (sourceCode == null) return;
+        root.Width = ActualWidth > 0 ? Math.Max(360, Math.Min(960, ActualWidth - 64)) : 960;
+        root.MaxHeight = ActualHeight > 0 ? Math.Max(340, Math.Min(800, ActualHeight - 48)) : 800;
+        sourceCode.Height = root.MaxHeight - 224;
     }
 
     void Source(CommunityPlugin p, Action back) {
         Page("Plugin Source");
         Label(body,p.Source);
         var code = Field(p.Code, true);
-        code.Height = 320;
+        sourceCode = code;
+        FitSource();
+        code.VerticalContentAlignment = VerticalAlignment.Top;
         code.FontFamily = new FontFamily("Consolas");
-        code.FontSize = 13;
+        code.FontSize = 14;
         code.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         code.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
         body.Children.Add(new Border { Background = Ink("#19191D"), Child = code, Padding = new Thickness(12),
@@ -228,7 +262,7 @@ internal sealed class PluginWindow : Window
             boxes.Add(pair.Key, box);
         }
         Section("Plugin");
-        Row("Update plugin", "Review a newer version from a file or link.", "Update", Add);
+        Row("Update plugin", "Check GitHub for a newer version.", "Update", () => Update(p, true));
         Row("Uninstall " + p.Name, "Remove this plugin and its settings.", "Uninstall", () => {
             Page("Remove " + p.Name + "?");
             Label(body, "This removes the installed copy and its settings.");

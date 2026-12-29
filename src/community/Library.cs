@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
@@ -10,7 +13,9 @@ using System.Threading.Tasks;
 [DataContract]
 internal sealed class LibraryItem
 {
-    internal const string Root = "https://raw.githubusercontent.com/ejtenten/CordPlus/main/community-plugins/";
+    // Temporary testing channel. Catalog and verified scripts must use the same branch.
+    internal const string Branch = "dev";
+    internal const string Root = "https://raw.githubusercontent.com/ejtenten/CordPlus/" + Branch + "/community-plugins/";
     [DataMember] public string id, name, author, description, version;
     [DataMember] public string path { get; set; }
     [DataMember] public string sha256 { get; set; }
@@ -57,7 +62,47 @@ internal sealed class LibraryItem
         return p;
     }
 
-    internal async Task<CommunityPlugin> Fetch() {
-        return bundled ?? Verify(await CommunityPlugin.Download(Root + path));
+    internal bool IsUpdateFor(CommunityPlugin installed) {
+        return bundled == null && id == installed.Id && new Version(version) > new Version(installed.Version);
     }
+}
+
+// Only catalog metadata is polled. Script downloads require an explicit UI action.
+internal sealed class LibraryClient : IDisposable
+{
+    readonly HttpClient http;
+    EntityTagHeaderValue tag;
+    LibraryItem[] cached;
+
+    internal LibraryClient(HttpMessageHandler handler = null) {
+        http = new HttpClient(handler ?? new HttpClientHandler {
+            AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
+        }) {
+            BaseAddress = new Uri(LibraryItem.Root), Timeout = TimeSpan.FromSeconds(10),
+            MaxResponseContentBufferSize = 65536
+        };
+    }
+
+    internal async Task<LibraryItem[]> Check() {
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "catalog.json")) {
+            if (tag != null) request.Headers.IfNoneMatch.Add(tag);
+            using (var response = await http.SendAsync(request).ConfigureAwait(false)) {
+                if (response.StatusCode == HttpStatusCode.NotModified && cached != null) return cached;
+                if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Catalog unavailable.");
+                var data = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                cached = LibraryItem.Parse(data);
+                tag = response.Headers.ETag;
+                return cached;
+            }
+        }
+    }
+
+    internal async Task<CommunityPlugin> Fetch(LibraryItem item) {
+        using (var response = await http.GetAsync(item.path).ConfigureAwait(false)) {
+            if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Plugin unavailable.");
+            return item.Verify(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
+        }
+    }
+
+    public void Dispose() { http.Dispose(); }
 }
