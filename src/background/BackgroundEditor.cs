@@ -105,7 +105,7 @@ internal sealed class BackgroundEditor : Window
     }
 
     // Block the system menu's Move command as well as title-bar dragging.
-    static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
+    internal static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
     {
         if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
         return IntPtr.Zero;

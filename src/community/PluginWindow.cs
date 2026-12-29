@@ -4,15 +4,15 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 
 internal sealed class PluginWindow : Window
 {
     readonly PluginSession session;
-    readonly StackPanel body;
+    readonly StackPanel body, actions;
     readonly TextBlock heading, notice;
     readonly ScrollViewer scroll;
     bool closed;
@@ -24,22 +24,26 @@ internal sealed class PluginWindow : Window
         Border root;
         using (var stream = typeof(PluginWindow).Assembly.GetManifestResourceStream("CordPlus.PluginWindow"))
             root = (Border)XamlReader.Load(stream);
-        Content = root;
+        Content = new Viewbox {
+            Child = root, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12)
+        };
+        actions = (StackPanel)root.FindName("Actions");
         body = (StackPanel)root.FindName("Body");
         heading = (TextBlock)root.FindName("Heading");
         notice = (TextBlock)root.FindName("Notice");
         scroll = (ScrollViewer)root.FindName("Scroll");
         ((Button)root.FindName("Dismiss")).Click += (s,e) => Close();
         Title = "CordPlus - Custom Plugins";
-        Width = Math.Min(598, SystemParameters.WorkArea.Width);
-        MaxHeight = Math.Min(640, SystemParameters.WorkArea.Height - 32);
-        SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
-        Background = Brushes.Transparent;
+        Background = Ink("#99000000");
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        SourceInitialized += (s,e) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)
+            .AddHook(BackgroundEditor.LockPosition);
         PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) Close(); };
         Closed += (s,e) => closed = true;
         if (plugin == null) Add(); else Settings(plugin);
@@ -47,6 +51,7 @@ internal sealed class PluginWindow : Window
 
     void Page(string title) {
         body.Children.Clear();
+        actions.Children.Clear();
         heading.Text = title;
         notice.Visibility = Visibility.Collapsed;
         scroll.ScrollToTop();
@@ -72,19 +77,7 @@ internal sealed class PluginWindow : Window
             VerticalContentAlignment = VerticalAlignment.Center, FontSize = 15, Padding = new Thickness(0,0,6,0) };
     }
 
-    static System.Windows.Shapes.Path Glyph(string data, string tone) {
-        return new System.Windows.Shapes.Path { Data = Geometry.Parse(data), Stroke = Ink(tone),
-            StrokeThickness = 1.7, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center };
-    }
-
-    static Border Input(TextBox field, string hint, bool search) {
-        var row = new DockPanel();
-        if (search) {
-            var lens = Glyph("M13 7 A6 6 0 1 1 1 7 A6 6 0 1 1 13 7 M11.4 11.4 L16 16","#A8AAB2");
-            lens.Margin = new Thickness(0,0,10,0);
-            row.Children.Add(lens);
-        }
+    static Border Input(TextBox field, string hint) {
         var prompt = new TextBlock { Text = hint, FontSize = 15, Foreground = Ink("#91959F"),
             Margin = new Thickness(2,0,0,0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         field.TextChanged += (s,e) => prompt.Visibility = field.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
@@ -92,10 +85,9 @@ internal sealed class PluginWindow : Window
         var grid = new Grid();
         grid.Children.Add(prompt);
         grid.Children.Add(field);
-        row.Children.Add(grid);
         var box = new Border { Background = Ink("#1C1C20"), BorderBrush = Ink("#36373D"),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Height = 40,
-            Padding = new Thickness(12,0,8,0), Child = row };
+            Padding = new Thickness(12,0,8,0), Child = grid };
         field.GotKeyboardFocus += (s,e) => box.BorderBrush = Ink("#7983F5");
         field.LostKeyboardFocus += (s,e) => box.BorderBrush = Ink("#36373D");
         return box;
@@ -123,15 +115,16 @@ internal sealed class PluginWindow : Window
     }
 
     StackPanel Footer(Action back) {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0,10,0,0) };
-        body.Children.Add(row);
-        ButtonFor(row, "Back", back).Background = Brushes.Transparent;
-        return row;
+        ButtonFor(actions, "Back", back).Background = Brushes.Transparent;
+        return actions;
     }
 
     Button ButtonFor(Panel parent, string title, Action run, bool primary = false) {
         var b = new Button { Content = title };
+        if (parent == actions) {
+            b.MinWidth = 92;
+            if (actions.Children.Count != 0) b.Margin = new Thickness(10,0,0,0);
+        }
         if (primary) b.Background = Ink("#5865F2");
         b.Click += (s,e) => {
             try { run(); }
@@ -156,20 +149,19 @@ internal sealed class PluginWindow : Window
 
     void Add() {
         Page("Add Plugin");
-        Row("Plugin Library", "Browse community plugins from GitHub.", "Browse", () => LoadPage(Library), true);
-        Row("ClearLinks", "Try the example included with CordPlus.", "Review", () => Review(LibraryItem.Example().bundled, Add));
-        Section("Import Plugin");
-        var row = new DockPanel { Margin = new Thickness(0,2,0,18) };
+        Row("Local file", "Import a .plugin.js file from your computer.", "Choose File", () => {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Community plugin|*.plugin.js" };
+            if (dialog.ShowDialog(this) == true) Import(dialog.FileName, true);
+        }, true);
+        Label(body,"Direct HTTPS link",true);
+        var row = new DockPanel { Margin = new Thickness(0,2,0,10) };
         var url = Field("");
         var button = ButtonFor(row, "Review Link", () => Import(url.Text.Trim(), false));
         DockPanel.SetDock(button, Dock.Right);
         button.Margin = new Thickness(12,0,0,0);
-        row.Children.Add(Input(url,"Paste a direct HTTPS link...",false));
+        row.Children.Add(Input(url,"Paste a direct HTTPS link..."));
         body.Children.Add(row);
-        Row("Local file", "Import a .plugin.js file from your computer.", "Choose File", () => {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Community plugin|*.plugin.js" };
-            if (dialog.ShowDialog(this) == true) Import(dialog.FileName, true);
-        });
+        ButtonFor(actions, "Cancel", Close).Background = Brushes.Transparent;
     }
 
     void Import(string path, bool local) {
@@ -179,64 +171,14 @@ internal sealed class PluginWindow : Window
         });
     }
 
-    async Task Library() {
-        LibraryItem[] items;
-        bool offline = false;
-        try {
-            var data = await CommunityPlugin.Download(LibraryItem.Root + "catalog.json");
-            items = LibraryItem.Parse(data);
-        } catch (Exception) {
-            items = new[]{LibraryItem.Example()};
-            offline = true;
-        }
-        if (!closed) Browse(items, offline);
-    }
-
-    internal void Browse(LibraryItem[] items, bool offline) {
-        Page("Plugin Library");
-        var search = Field("");
-        body.Children.Add(Input(search,"Search for a plugin...",true));
-        Section("Community Plugins");
-        var results = new UniformGrid { Columns = 2, Margin = new Thickness(-6,0,-6,0) };
-        body.Children.Add(results);
-        Action refresh = () => {
-            results.Children.Clear();
-            foreach (var item in items) {
-                if ((item.name + " " + item.author + " " + item.description)
-                    .IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) < 0) continue;
-                var panel = new DockPanel();
-                var actions = new DockPanel { Margin = new Thickness(0,12,0,0) };
-                DockPanel.SetDock(actions,Dock.Bottom);
-                panel.Children.Add(actions);
-                var installed = session.Find(item.id);
-                bool same = installed != null && installed.Version == item.version;
-                var review = ButtonFor(actions, same ? "Installed" : installed == null ? "Review" : "Update",
-                    () => LoadPage(async () => {
-                        var plugin = await item.Fetch();
-                        if (!closed) Review(plugin, () => Browse(items, offline));
-                    }));
-                review.IsEnabled = !same;
-                review.MinHeight = 32;
-                DockPanel.SetDock(review, Dock.Right);
-                actions.Children.Add(new TextBlock { Text = "Community", Foreground = Ink("#999FAB"),
-                    VerticalAlignment = VerticalAlignment.Center, FontSize = 13 });
-                var icon = Glyph("M8 3 L2 9 L8 15 M14 3 L20 9 L14 15", "#959CFF");
-                icon.Margin = new Thickness(0,0,12,0);
-                panel.Children.Add(icon);
-                var detail = new StackPanel();
-                Label(detail, item.name, true);
-                Label(detail, item.description);
-                Label(detail, item.author + "  ·  v" + item.version);
-                panel.Children.Add(detail);
-                results.Children.Add(new Border { Child = panel, Padding = new Thickness(16,17,14,12),
-                    Background = Ink("#2B2C32"), CornerRadius = new CornerRadius(10), Margin = new Thickness(6,0,6,12) });
-            }
-            if (results.Children.Count == 0) Label(results, "No plugins found");
-        };
-        search.TextChanged += (s,e) => refresh();
-        refresh();
-        Footer(Add);
-        if (offline) Message("Library unavailable. Showing the bundled example.");
+    internal void ReviewItem(LibraryItem item) {
+        Page(item.name);
+        Label(body, item.description);
+        ButtonFor(actions, "Cancel", Close).Background = Brushes.Transparent;
+        LoadPage(async () => {
+            var plugin = await item.Fetch();
+            if (!closed) Review(plugin, Close);
+        });
     }
 
     void Source(CommunityPlugin p, Action back) {
@@ -296,17 +238,19 @@ internal sealed class PluginWindow : Window
             }).Background = Ink("#CD2B39");
         }, false, true);
         if (boxes.Count != 0) {
-            var save = ButtonFor(body, "Save Changes", () => {
+            ButtonFor(actions, "Done", Close, true);
+            var save = ButtonFor(actions, "Save Changes", () => {
                 var choices = new Dictionary<string,bool>();
                 foreach (var pair in boxes) choices.Add(pair.Key, pair.Value.IsChecked == true);
                 session.Configure(p, choices);
                 Close();
             }, true);
-            save.HorizontalAlignment = HorizontalAlignment.Right;
-            save.Margin = new Thickness(0,10,0,0);
             save.Visibility = Visibility.Collapsed;
             foreach (var box in boxes.Values)
-                box.Click += (s,e) => save.Visibility = Visibility.Visible;
-        }
+                box.Click += (s,e) => {
+                    actions.Children[0].Visibility = Visibility.Collapsed;
+                    save.Visibility = Visibility.Visible;
+                };
+        } else ButtonFor(actions, "Done", Close, true);
     }
 }

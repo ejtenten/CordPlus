@@ -70,9 +70,14 @@ static void pluginSettingsClick(Capture* item, void* app) {
 extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     if (!item) return;
     if (item->index >= addCommunity) {
-        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= communityGear + 64)
+        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= libraryReview + 256)
             return;
         item->change.handled = true;
+        if (item->index == libraryMore) {
+            if (Prefs.libraryLimit < 128) Prefs.libraryLimit += 32;
+            Notify(app, item->entity, item->generation);
+            return;
+        }
         auto view = Badges.view;
         if (!view || !Badges.worker || WaitProcess(Badges.worker, 0) != 258) {
             if (Badges.worker) CloseObject(Badges.worker);

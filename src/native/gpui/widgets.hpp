@@ -157,13 +157,13 @@ __declspec(noinline) static void sectionText(Div* parent, const char (&text)[N],
 
 constexpr float starInset = 7, starSize = 34;
 
-static void surface(Div* out, Div* content) {
+static void surface(Div* out, Div* content, bool controls = true) {
     auto style = DivStyle(content);
     for (unsigned i = 0; i < 4; ++i) {
         length(style, Style::CornerRadii + i * 8, 10);
         length(style, Style::PaddingTop + i * 8, i % 2 ? 16.0f : 12.0f);
     }
-    length(style, Style::PaddingBottom, starInset + starSize); // keep text clear of the hitbox
+    if (controls) length(style, Style::PaddingBottom, starInset + starSize);
     Hsla fill;
     Color(&fill, 0x858ea31f);
     Background(out, content, &fill);

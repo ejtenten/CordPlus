@@ -74,6 +74,7 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
     // must discard pending dialogs, including after closing with Esc.
     bool removing = PromptOpen == Byte(Panel::Removal);
     bool sameFrame = Prefs.frame == ctx->entity && Prefs.generation == ctx->generation;
+    if (!sameFrame || ShowPlugins != 1) Prefs.libraryRequested = false;
 #ifdef CP_IMAGE_BACKGROUND
     if ((!sameFrame || ShowPlugins != 1) && Badges.view)
         Badges.view->preview.closed = Badges.view->editor;

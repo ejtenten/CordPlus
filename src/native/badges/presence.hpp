@@ -27,6 +27,16 @@ struct CommunityView {
 };
 static_assert(sizeof(CommunityCard) == 384 && sizeof(CommunityView) == 4136 + 64 * 384);
 
+struct LibraryCard {
+    unsigned status;
+    char name[64], description[192], author[152], button[28];
+};
+struct LibraryView {
+    unsigned request, state;
+    LibraryCard cards[256];
+};
+static_assert(sizeof(LibraryCard) == 440 && sizeof(LibraryView) == 8 + 256 * 440);
+
 struct BadgeView {
     Word owner, revision, read;
     Word serial, accepted, slot, count;
@@ -35,9 +45,10 @@ struct BadgeView {
     BadgeEntry entries[4096];
     PreviewMetrics preview;
     CommunityView community;
+    LibraryView library;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView));
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView));
 // Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
 enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
 static bool canOpenDownload(UpdateState state) {

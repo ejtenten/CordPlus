@@ -55,6 +55,7 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     sectionText(&parent, "No plugins found", true);
 #endif
     communitySection(&parent, ctx, query);
+    librarySection(&parent, ctx, query);
     IntoAny(out, &parent);
 }
 

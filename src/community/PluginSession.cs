@@ -17,6 +17,10 @@ internal sealed class PluginSession : IDisposable
     readonly CommunityScript[] scripts = new CommunityScript[Slots];
     readonly bool[] failed = new bool[Slots];
     readonly bool linksUnavailable;
+    readonly LibraryItem[] library = new LibraryItem[BadgeView.LibrarySlots];
+    readonly LibraryItem[] assigned = new LibraryItem[BadgeView.LibrarySlots];
+    bool loading;
+    int lastRequest;
     readonly MemoryMappedViewAccessor view;
     readonly string directory;
     readonly int pid;
@@ -27,6 +31,10 @@ internal sealed class PluginSession : IDisposable
     int next;
     [DllImport("user32.dll")]
     static extern bool InvalidateRect(IntPtr window, IntPtr rect, bool erase);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr window);
 
     void Refresh() {
         try {
@@ -56,6 +64,8 @@ internal sealed class PluginSession : IDisposable
             if (!linksUnavailable) view.Write(Base+28, 0);
             view.Write(Base+16, view.ReadInt32(Base+12));
             view.Write(Base+24, 0);
+            view.Write(BadgeView.Library+4, 0);
+            for (int i = 0; i < library.Length; ++i) view.Write(Entry(i), 0);
             Phoenix.Regular(Path.GetDirectoryName(directory));
             for (int i = 0; i < Slots; ++i) {
                 if (view.ReadByte(Cards + i*384 + 4) != 0) next = i+1;
@@ -84,6 +94,14 @@ internal sealed class PluginSession : IDisposable
                     dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
                     return;
                 }
+                try {
+                    if (window != null) FitWindow();
+                    int request = view.ReadInt32(BadgeView.Library);
+                    if (!loading && request != lastRequest) {
+                        lastRequest = request;
+                        LoadLibrary();
+                    }
+                } catch (Exception) { Error(); }
                 int command = view.ReadInt32(Base+4);
                 if (command == view.ReadInt32(Base+8)) return;
                 try { Handle(command & 1023, (command & 1024) != 0); }
@@ -106,18 +124,87 @@ internal sealed class PluginSession : IDisposable
         Refresh();
     }
 
+    static int Entry(int slot) {
+        return BadgeView.Library + 8 + BadgeView.LibraryStride * slot;
+    }
+
+    async void LoadLibrary() {
+        loading = true;
+        try {
+            LibraryItem[] items;
+            bool offline = false;
+            try {
+                var data = await CommunityPlugin.Download(LibraryItem.Root + "catalog.json");
+                items = LibraryItem.Parse(data);
+            } catch (Exception) {
+                items = new[]{LibraryItem.Example()};
+                offline = true;
+            }
+            if (!stop.WaitOne(0)) PublishLibrary(items, offline);
+        } catch (Exception) { Error(); }
+        finally { loading = false; }
+    }
+
+    // GPUI may borrow captions past a render. Reuse an existing slot only
+    // for the same entry, leaving older strings intact until Discord exits.
+    internal void PublishLibrary(LibraryItem[] items, bool offline) {
+        var current = new LibraryItem[library.Length];
+        foreach (var item in items) {
+            int i = Array.FindIndex(assigned, old => old != null && old.id == item.id &&
+                old.sha256 == item.sha256 && old.path == item.path && old.name == item.name &&
+                old.version == item.version && old.author == item.author && old.description == item.description);
+            if (i < 0) {
+                for (i = 0; i < current.Length; ++i)
+                    if (view.ReadByte(Entry(i)+4) == 0) break;
+                if (i == current.Length) throw new InvalidOperationException("Restart Discord to reload the library.");
+                int entry = Entry(i);
+                Write(entry+4, item.name);
+                Write(entry+68, item.description);
+                Write(entry+260, item.author + "  ·  v" + item.version);
+                Write(entry+412, "cordplus-review-" + i);
+                assigned[i] = item;
+            }
+            current[i] = item;
+        }
+        Array.Copy(current, library, library.Length);
+        LibraryStatus();
+        view.Write(BadgeView.Library+4, offline ? 2 : 1);
+        Refresh();
+    }
+
+    void LibraryStatus() {
+        Thread.MemoryBarrier();
+        for (int i = 0; i < library.Length; ++i) {
+            var item = library[i];
+            var installed = item == null ? null : Find(item.id);
+            view.Write(Entry(i), item == null ? 0 : installed == null ? 1 : installed.Version == item.version ? 3 : 2);
+        }
+    }
+
+    void FitWindow() {
+        var owner = new WindowInteropHelper(window).Owner;
+        if (!IsWindowVisible(owner)) { window.Close(); return; }
+        if (!IsIconic(owner)) BackgroundSession.FitEditor(window, owner);
+    }
+
     void Handle(int action, bool value) {
         int i = action & 63;
         if (action == 512 || action >= 704) {
             if (window != null) { window.Activate(); return; }
-            var plugin = action == 512 ? null : plugins[i];
-            if (action != 512 && plugin == null) return;
-            window = new PluginWindow(this, plugin);
-            window.Closed += (s,e) => window = null;
-            using (var client = Process.GetProcessById(pid))
-                new WindowInteropHelper(window).Owner = client.MainWindowHandle;
-            window.Show();
-            window.Activate();
+            var item = action >= 768 ? library[action-768] : null;
+            var plugin = action >= 704 && action < 768 ? plugins[i] : null;
+            if (action != 512 && plugin == null && item == null) return;
+            IntPtr owner;
+            using (var client = Process.GetProcessById(pid)) owner = client.MainWindowHandle;
+            if (!IsWindowVisible(owner) || IsIconic(owner)) return;
+            var dialog = new PluginWindow(this, plugin);
+            new WindowInteropHelper(dialog).Owner = owner;
+            BackgroundSession.FitEditor(dialog, owner);
+            dialog.Closed += (s,e) => window = null;
+            if (item != null) dialog.ReviewItem(item);
+            dialog.Show();
+            window = dialog;
+            dialog.Activate();
         } else if (action >= 576 && plugins[i] != null) {
             if (action < 640) {
                 if (!failed[i] && !linksUnavailable) Enable(i, value);
@@ -210,6 +297,8 @@ internal sealed class PluginSession : IDisposable
         p.Save(directory, previous != null);
         if (previous != null) Retire(previous);
         Publish(p);
+        LibraryStatus();
+        Refresh();
     }
 
     internal void Configure(CommunityPlugin p, Dictionary<string,bool> choices) {
@@ -232,6 +321,8 @@ internal sealed class PluginSession : IDisposable
         Phoenix.Regular(p.FileName(directory));
         File.Delete(p.FileName(directory));
         Retire(p);
+        LibraryStatus();
+        Refresh();
     }
 
     internal static bool Protected(string[] parts) {

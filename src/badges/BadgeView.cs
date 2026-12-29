@@ -23,7 +23,9 @@ internal static class BadgeView
     internal const int Preview = Entries + EntrySize * BadgeProtocol.Limit;
     internal const int EditorClosed = Preview + 52;
     internal const int Community = Preview + 56;
-    internal const int Capacity = Community + 4136 + 64 * 384;
+    internal const int Library = Community + 4136 + 64 * 384;
+    internal const int LibrarySlots = 256, LibraryStride = 440;
+    internal const int Capacity = Library + 8 + LibrarySlots * LibraryStride;
 
     internal static bool IsCurrent(MemoryMappedViewAccessor view, long revision)
     {

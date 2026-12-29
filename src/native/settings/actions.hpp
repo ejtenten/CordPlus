@@ -52,7 +52,9 @@ enum Action : unsigned {
     dismissOptions = gearBase + 8,
     optionBase,
     addCommunity = 512,
+    libraryMore = 513,
     communityToggle = 576,
     communityStar = 640,
-    communityGear = 704
+    communityGear = 704,
+    libraryReview = 768
 };

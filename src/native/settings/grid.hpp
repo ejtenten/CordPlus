@@ -100,10 +100,13 @@ __declspec(noinline) static void sourceLabel(Div* tile, bool custom) {
     auto text = custom ? literal("Community") : literal("Official");
     Label label;
     MakeLabel(&label, 0x12, &text, &SettingsLocation);
-    label.tone = 2;
-    auto color = label.body + 0x10 + Style::TextColor;
-    *reinterpret_cast<unsigned*>(color) = 1;
-    Color(reinterpret_cast<Hsla*>(color + 4), custom ? 0x969daaff : 0xff765eff);
+    if (custom) {
+        label.tone = 2;
+    } else {
+        auto color = label.body + 0x10 + Style::TextColor;
+        *reinterpret_cast<unsigned*>(color) = 1;
+        Color(reinterpret_cast<Hsla*>(color + 4), 0xff765eff);
+    }
     AddLabel(&result, &base, &label);
     append(tile, &result);
 }
@@ -225,4 +228,112 @@ __declspec(noinline) static void communitySection(Div* parent, Context* ctx, Que
         }
     }
     if (grid.count || query.size) grid.finish(parent);
+}
+
+static bool libraryMatches(Query query, const volatile LibraryCard& card) {
+    if (!card.status) return false;
+    if (!query.size) return true;
+    auto name = cardString(card.name);
+    auto description = cardString(card.description);
+    auto author = cardString(card.author);
+    return query.matches(name.text, name.size) || query.matches(description.text, description.size) ||
+           query.matches(author.text, author.size);
+}
+
+__declspec(noinline) static void libraryTile(PluginGrid* grid, Context* ctx,
+                                            const volatile LibraryCard& card, unsigned index) {
+    unsigned status = card.status;
+    if (!status) return;
+    auto name = cardString(card.name);
+    auto description = cardString(card.description);
+    auto author = cardString(card.author);
+
+    Div tile, body, row, copy, footer, byline, labeled, result;
+    tileSlot(&tile);
+    stack(&body, true, 12);
+    fullWidth(&body);
+    stack(&row, false, 10);
+    fullWidth(&row);
+    DivStyle(&row)[Style::AlignItems] = Style::Center;
+    pluginIcon(&row, PluginIcon::Default, false);
+    TextBlock(&copy, &name, &description);
+    grow(&copy);
+    append(&row, &copy);
+    append(&body, &row);
+
+    stack(&footer, false, 8);
+    fullWidth(&footer);
+    DivStyle(&footer)[Style::AlignItems] = Style::Center;
+    stack(&byline, true, 0);
+    grow(&byline);
+    Label label;
+    MakeLabel(&label, 0x12, &author, &SettingsLocation);
+    label.tone = 2;
+    AddLabel(&labeled, &byline, &label);
+    append(&footer, &labeled);
+    if (status == 3) {
+        versionButton(&footer, "Installed", false);
+        append(&body, &footer);
+    } else {
+        Button button;
+        auto id = cardString(card.button);
+        auto caption = status == 2 ? literal("Update") : literal("Review");
+        MakeButton(&button, id.text, id.size, &caption);
+        button.variant = 1;
+        button.capture = capture(ctx, libraryReview + index);
+        button.capture->value.change = {false, false};
+        button.methods = Prefs.methods;
+        Div actions;
+        AddButton(&actions, &footer, &button);
+        append(&body, &actions);
+    }
+    surface(&result, &body, false);
+    append(&tile, &result);
+    grid->add(&tile);
+}
+
+__declspec(noinline) static void librarySection(Div* parent, Context* ctx, Query query) {
+    sectionText(parent, "Community Plugins");
+    auto view = Badges.view;
+    if (!view) return;
+    auto& library = view->library;
+    if (!Prefs.libraryRequested) {
+        Prefs.libraryRequested = true;
+        Prefs.libraryLimit = 32;
+        library.request = library.request + 1;
+    }
+    // Search the full catalog, even when only the first page is visible.
+    Word filter = 0;
+    for (Word i = 0; i < query.size; ++i) filter = filter * 31 + Byte(Query::lower(query.text[i]));
+    if (Prefs.libraryFilter != filter) {
+        Prefs.libraryFilter = filter;
+        Prefs.libraryLimit = 32;
+    }
+    unsigned state = library.state;
+    if (!state) {
+        sectionText(parent, "Loading plugins...", true);
+        return;
+    }
+    if (state == 2) sectionText(parent, "Library unavailable. Showing the bundled example.", true);
+    PluginGrid grid;
+    grid.start();
+    bool more = false;
+    for (unsigned i = 0; i < 256; ++i) {
+        if (!libraryMatches(query, library.cards[i])) continue;
+        if (grid.count == Prefs.libraryLimit) { more = true; break; }
+        libraryTile(&grid, ctx, library.cards[i], i);
+    }
+    grid.finish(parent);
+    if (more) {
+        Div row, result;
+        stack(&row, false, 0);
+        fullWidth(&row);
+        DivStyle(&row)[Style::JustifyContent] = Style::Center;
+        Button button;
+        action(&button, ctx, libraryMore, "cordplus-library-more", "Load More");
+        button.variant = 1;
+        button.capture->value.change = {false, false};
+        AddButton(&result, &row, &button);
+        append(parent, &result);
+    }
 }
