@@ -6,21 +6,60 @@ function createPlugin(grants, settings, saved, clientVersion, fields, load) {
     const api = { settings };
     const controls = [], requests = [], bindings = [];
     const pending = Object.create(null);
-    let requestId = 0, sentBindings = 0;
-    function bind(placement, item) {
+    let requestId = 0, bindingsChanged = false, published = [], serial = 0;
+    function bind(placement, item, badge, patch) {
         const run = item.onClick || item.execute;
-        if (typeof run !== "function" || bindings.length >= 32) throw Error("Invalid action");
-        bindings.push({placement, label: item.label || item.tooltip || item.name,
-            icon: item.icon, key: item.id || item.name, run});
+        if ((!badge && !patch && typeof run !== "function") || bindings.length >= 32) throw Error("Invalid action");
+        let entry = {placement, label: item.label || item.tooltip || item.name,
+            icon: item.icon, key: item.id || item.name, run: badge || patch ? undefined : run,
+            type: patch ? "patch" : badge ? "badge" : undefined, value:item.targetId, priority:item.priority,
+            hidden:item.visible === false, serial:++serial};
+        const fields = ["color","stripe","hideQuickReactions","hideDelete","hideMore"];
+        if (patch) fields.forEach(k => entry[k] = item[k]);
+        bindings.push(entry);
+        bindingsChanged = true;
+        const command = placement === "command", shortcut = placement === "shortcut";
+        return Object.freeze({
+            update(change) {
+                const i = bindings.indexOf(entry);
+                if (i < 0) return false;
+                const next = Object.assign({},entry,{serial:++serial});
+                if (command && change.name !== undefined) next.key = next.label = change.name;
+                if (shortcut && change.keys !== undefined) next.label = change.keys;
+                if (change.label !== undefined) next.label = change.label;
+                if (change.icon !== undefined) next.icon = change.icon;
+                if (change.visible !== undefined) next.hidden = !change.visible;
+                if (change.targetId !== undefined) next.value = change.targetId;
+                if (change.priority !== undefined) next.priority = change.priority;
+                if (patch) fields.forEach(k => { if (change[k] !== undefined) next[k] = change[k]; });
+                const fn = command || shortcut ? change.execute : change.onClick;
+                if (!badge && !patch && fn !== undefined) {
+                    if (typeof fn !== "function") throw Error("Invalid action");
+                    next.run = fn;
+                }
+                entry = bindings[i] = next;
+                bindingsChanged = true;
+                return true;
+            },
+            remove() {
+                const i = bindings.indexOf(entry);
+                if (i < 0) return false;
+                bindings.splice(i,1);
+                bindingsChanged = true;
+                return true;
+            }
+        });
     }
     function send(type, value) {
         if (requests.length >= 16) throw Error("Too many requests");
         requests.push({type, value: String(value)});
     }
     const ui = {};
+    if (allowed("ui.modify")) ui.patchMessage = item => bind("messageStyle",item,false,true);
     if (allowed("ui.integrate")) {
         ui.addChatButton = item => bind("chat", item);
         ui.addButton = (placement, item) => bind(placement, item);
+        ui.addBadge = (placement, item) => bind(placement, item, true);
         api.contextMenu = Object.freeze({add: (target, item) => bind(target + "Menu", item)});
     }
     if (allowed("commands")) api.commands = Object.freeze({register: item => bind("command", item)});
@@ -60,6 +99,51 @@ function createPlugin(grants, settings, saved, clientVersion, fields, load) {
         if (listeners[name]) listeners[name].slice().forEach(fn => fn(value));
     }
     api.events = Object.freeze({on, emit});
+    // Only the dispatcher updates these views. A local emit cannot manufacture
+    // client state. Retain at most 256 of the most recently observed records.
+    const stores = Object.create(null);
+    function store(name, grant) {
+        if (!allowed(grant)) return;
+        const values = new Map();
+        let current = null;
+        stores[name] = {
+            put(value) {
+                if (!value.id) return;
+                values.delete(value.id);
+                current = Object.freeze(value);
+                values.set(value.id,current);
+                if (values.size > 256) values.delete(values.keys().next().value);
+            },
+            clear() { current = null; values.clear(); }
+        };
+        api[name] = Object.freeze({
+            get: id => values.get(id) || null,
+            current: () => current,
+            list: () => Array.from(values.values())
+        });
+    }
+    store("messages","client.messages");
+    store("guilds","client.navigation");
+    store("channels","client.navigation");
+    store("users","client.profiles");
+    store("builtins","client.builtins");
+    function observe(event) {
+        const id = event.id;
+        switch (event.name) {
+            case "messageCreate": case "messageUpdate":
+                if (stores.messages) stores.messages.put({id,channelId:event.channelId,text:event.text});
+                break;
+            case "messageDelete":
+                if (stores.messages && api.messages.get(id)) stores.messages.put({id,channelId:event.channelId,deleted:true});
+                break;
+            case "guildChange": if (stores.guilds) stores.guilds.put({id}); break;
+            case "channelChange": if (stores.channels) stores.channels.put({id}); break;
+            case "userProfileOpen": if (stores.users) stores.users.put({id}); break;
+            case "builtinChange":
+                if (stores.builtins) stores.builtins.put({id,name:event.text,enabled:event.enabled,available:event.available});
+                break;
+        }
+    }
     const jobs = [];
     function schedule(seconds, fn, repeat) {
         if ((seconds | 0) !== seconds || seconds < 1 || seconds > 86400 ||
@@ -180,7 +264,8 @@ function createPlugin(grants, settings, saved, clientVersion, fields, load) {
     }
 
     let stopped = false;
-    function dispatch(event, index, seconds, state, count, data) {
+    function dispatch(event, index, seconds, state, count, data, reset) {
+        if (reset) Object.keys(stores).forEach(name => stores[name].clear());
         stopped = event === "stop";
         if (event === "response") {
             const item = pending[String(index)];
@@ -227,11 +312,13 @@ function createPlugin(grants, settings, saved, clientVersion, fields, load) {
         }
         if (event === "action") actions[index].execute.call(plugin);
         if (event === "binding") {
-            const action = bindings[index];
-            if (action) action.run(action.placement === "command" ? data : {id:data});
+            const action = published[index];
+            if (action && action.run && !action.hidden && bindings.indexOf(action) >= 0)
+                action.run(action.placement === "command" ? data : {id:data});
         }
         if (event === "client") {
             const payload = JSON.parse(data);
+            observe(payload);
             emit(payload.name, payload);
         }
     }
@@ -258,9 +345,13 @@ function createPlugin(grants, settings, saved, clientVersion, fields, load) {
                 else lines.push("A:" + action.label);
             });
         }
-        // Bindings are append-only for this worker's lifetime.
-        while (sentBindings < bindings.length)
-            lines.push("B:" + JSON.stringify(bindings[sentBindings++]));
+        // A complete snapshot also represents removals, including the last item.
+        if (bindingsChanged) {
+            bindingsChanged = false;
+            published = bindings.slice();
+            lines.push("B:[]");
+            published.forEach(item => lines.push("B:" + JSON.stringify(item)));
+        }
         requests.splice(0).forEach(item => lines.push("Q:" + JSON.stringify(item)));
         // Send only changed keys. Removals precede additions at the 256-key boundary.
         const keys = Object.keys(dirty);

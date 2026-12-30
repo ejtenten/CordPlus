@@ -70,11 +70,13 @@ Build a plugin in one JavaScript file. Follow the [Click Counter tutorial](https
 
 Open **Plugins → Community Plugins** to browse the library. Use **Custom Plugins → + Add Plugin** for a local `.plugin.js` file or a direct HTTPS link. Review the code, requested permissions and any external domains before installing. Use the gear to customize a plugin or transfer its settings as JSON.
 
-<<<<<<< HEAD
-The development client supports up to 256 installed plugins and 32 active at once. Each runs in a separate Windows AppContainer. Plugins can build interactive panels, register local commands and shortcuts, respond to visible Discord activity and request data from approved HTTPS hosts. Some events depend on the accessibility controls exposed by Phoenix.
-=======
-Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.
->>>>>>> 481b5c11f9c0746835dfaaef65729354ff7431e8
+The development client supports 256 installed plugins and 32 active at once. Each active script runs in its own Windows AppContainer with a separate supervisor. If a callback crashes or times out, CordPlus disables that script and retires its controls. Other scripts keep running. Open the info icon on the disabled card for the stage and reason. Those details last for the current session.
+
+[Focus Message](examples/FocusMessage.plugin.js) adds a native message menu item, highlights the selected message and adds an inline button to clear the mark. Plugins can also add buttons or badges to member rows, profiles, authors and one-to-one DMs. Open **CordPlus → Plugins → Plugin actions** for buttons registered for chat, the header, the sidebar or the channel list. Under **Local commands**, select a command, enter optional arguments and click **Run locally**. Typing in Discord's chat composer can send the text as a message.
+
+Plugin management, panels under the gear, plugin notifications and the background editor still use WPF.
+
+For TypeScript, see [Click Counter TS](examples/ClickCounterTS). The builder produces a single JavaScript file. For catalog submissions, update the plugin file and its version. The catalog workflow regenerates metadata on `main`. See the [author guide](community-plugins/README.md) for permissions and limits.
 
 ---
 

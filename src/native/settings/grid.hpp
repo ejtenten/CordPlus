@@ -9,7 +9,8 @@
 // The card, gear and star are siblings. Each icon occludes the card's switch.
 __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned index, const char* id,
                                             Word size, bool selected, Panel panel = Panel::None) {
-    bool gear = panel != Panel::None;
+    bool info = panel == Panel::Failure;
+    bool gear = !info && panel != Panel::None;
     Div base, blocker, identified, button;
     stack(&base, false, 0);
     auto style = DivStyle(&base);
@@ -17,14 +18,16 @@ __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned in
     style[Style::AlignItems] = style[Style::JustifyContent] = Style::Center;
     style[Style::Cursor] = Style::Pointer;
     length(style, Style::Right, gear ? starInset + starSize + 2 : starInset);
-    length(style, Style::Bottom, starInset); // bottom
+    length(style, info ? Style::Top : Style::Bottom, starInset);
     length(style, Style::Width, starSize);
     length(style, Style::Height, starSize);
     for (unsigned i = 0; i < 4; ++i)
         length(style, Style::CornerRadii + 8 * i, 8);
     bool custom = index >= communityToggle;
     unsigned slot = index - communityToggle;
-    if (gear)
+    if (info)
+        icon(&base, "icons/CircleInformation.svg", 0xb5bac1ff, 20);
+    else if (gear)
         icon(&base, "icons/Settings.svg", 0x969daaff, 22);
     else if (selected)
         icon(&base, "icons/Star.svg", 0xff906cff, 22);
@@ -32,11 +35,11 @@ __declspec(noinline) static void tileButton(Div* tile, Context* ctx, unsigned in
         icon(&base, "icons/StarOutline.svg", 0x969daaff, 22);
     Occlude(&blocker, &base);
     DivId(&identified, &blocker, id, size);
-    hoverBackground(&button, &identified, gear ? 0x858ea338 : 0xff906c38);
-    unsigned target = custom ? (gear ? communityGear : communityStar) + slot
+    hoverBackground(&button, &identified, gear || info ? 0x858ea338 : 0xff906c38);
+    unsigned target = custom ? (info ? communityInfo : gear ? communityGear : communityStar) + slot
                              : gear ? gearBase + unsigned(panel) : favoriteBase + index;
     auto click = capture(ctx, target);
-    if (!gear || custom) click->value.change = {!selected, false};
+    if (!gear || custom) click->value.change = {!info && !selected, false};
     PushClick(Interactivity(&button) + 0x2e8, click, Prefs.methods);
     append(tile, &button);
 }
@@ -143,7 +146,7 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
     SetTitle(&control, &seed, &info.name);
     // The rich description builder accepts Vec<Span>. Use the vacant
     // plain-text slot of this newly constructed control instead.
-    control.detail = (flags & 8) ? literal("Plugin stopped after an error. Check for an update in its settings.")
+    control.detail = (flags & 8) ? literal("Disabled after an error. Select the info icon for details.")
                      : blocked ? literal("Disabled after a Discord update. Back in a future CordPlus release.")
                                : info.description;
     Rc* click = nullptr;
@@ -176,11 +179,16 @@ __declspec(noinline) static void pluginTile(PluginGrid* grid, Context* ctx, Quer
         append(&card, &row);
     }
     surface(&result, &card);
+    if (flags & 8) length(DivStyle(&result), Style::PaddingRight, 47);
     // Give the painted Div a stable ID distinct from the nested switch.
     DivId(&card, &result, info.tile.text, info.tile.size);
     if (click) PushClick(Interactivity(&card) + 0x2e8, click, Prefs.methods);
     append(&tile, &card);
     sourceLabel(&tile, custom, (flags & 32) != 0);
+    if (flags & 8) {
+        auto& id = Badges.view->community.cards[index - communityToggle].info;
+        tileButton(&tile, ctx, index, const_cast<const char*>(id), sizeof(id) - 1, false, Panel::Failure);
+    }
     if ((!blocked || custom) && info.panel != Panel::None)
         tileButton(&tile, ctx, index, info.gear.text, info.gear.size, grid->favorites, info.panel);
     tileButton(&tile, ctx, index, info.star.text, info.star.size, grid->favorites);

@@ -42,6 +42,9 @@ namespace builtins {
     };
 } // namespace builtins
 
+#ifndef CP_TEST
+static void pluginEvent(unsigned kind, unsigned long long id, unsigned long long context, unsigned data);
+#endif
 #include "catalog.inc"
 
 // The installer binds this byte on a staged copy only. A compatible build
@@ -58,6 +61,11 @@ static bool unavailable(unsigned) { return false; }
 bool readChoice(const wchar_t* section, const wchar_t* id, bool fallback);
 bool writeChoice(const wchar_t* section, const wchar_t* id, bool enabled);
 void checkUpdates();
+#ifdef CP_TEST
+static void publishBuiltins() {}
+#else
+static void publishBuiltins();
+#endif
 
 static void loadOptions(Panel panel) {
     if (panel == Panel::None) return;
@@ -77,6 +85,7 @@ extern "C" void BootPlugins() {
         Plugins.enabled[n] = builtins::Plugin_##id::start();
     CP_EACH(CP_BOOT)
 #undef CP_BOOT
+    publishBuiltins();
 }
 
 extern "C" void OnPage(unsigned route, bool cordplus) {
@@ -99,6 +108,7 @@ template <class Unit> static bool change(unsigned index, const wchar_t* key, boo
     }
     if (!on) Unit::stop();
     Plugins.enabled[index] = on;
+    publishBuiltins();
     return true;
 }
 

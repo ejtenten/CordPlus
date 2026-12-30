@@ -125,7 +125,8 @@ static void rememberEdit(const EditMessage& before, const EditString& after, Wor
 
 extern "C" EditString* CaptureEdit(EditString* out, const EditString* update,
                                   const EditMessage* message, Word edited) {
-    rememberEdit(*message, *update, edited);
+    if ((edited >> 63) && edited > message->edited) pluginEvent(32768,message->id,message->channel,0);
+    if (HistoryOn) rememberEdit(*message, *update, edited);
     return CloneEdit(out, update);
 }
 
@@ -135,7 +136,9 @@ extern "C" void* CaptureReplacement(void* out, const EditMessage* after, Word by
     // the same message may contribute history, never a reused cache slot.
     if (before->id == after->id && before->channel == after->channel && after->content) {
         EditString text{after->size, reinterpret_cast<const char*>(after->content + 16), after->size};
-        rememberEdit(*before, text, after->edited);
+        if ((after->edited >> 63) && after->edited > before->edited)
+            pluginEvent(32768,before->id,before->channel,0);
+        if (HistoryOn) rememberEdit(*before, text, after->edited);
     }
     return memcpy(out, after, bytes);
 }

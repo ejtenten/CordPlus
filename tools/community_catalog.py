@@ -11,8 +11,9 @@ target = root / "catalog.json"
 legacy = {"links.removeParams", "links.inspect", "ui.panel", "ui.actions",
                "timers", "storage.local", "client.info", "client.window", "client.pluginCount"}
 
-permissions = legacy | {"ui.integrate", "ui.notifications", "network", "commands", "shortcuts",
-                        "client.navigation", "client.voice", "client.messages", "client.profiles", "client.theme"}
+permissions = legacy | {"ui.integrate", "ui.modify", "ui.notifications", "network", "commands", "shortcuts",
+                        "client.navigation", "client.voice", "client.messages", "client.profiles", "client.theme",
+                        "client.builtins", "client.changes"}
 
 
 def valid_access(value):

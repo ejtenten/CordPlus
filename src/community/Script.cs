@@ -25,6 +25,13 @@ internal sealed class CommunityScript : IDisposable
     readonly CommunityPlugin plugin;
     static readonly UnicodeEncoding Utf16 = new UnicodeEncoding(false,false,true);
     internal bool UsesLinks { get { return plugin.UsesLinks; } }
+    internal bool Exited {
+        get {
+            try { return process.HasExited; }
+            catch (InvalidOperationException) { return true; }
+            catch (System.ComponentModel.Win32Exception) { return true; }
+        }
+    }
     internal PluginFrame Frame;
     System.Collections.Generic.List<PluginControl> registered;
     System.Collections.Generic.Dictionary<string,string> values;
@@ -37,6 +44,9 @@ internal sealed class CommunityScript : IDisposable
     internal int Requests;
     internal long NextNotification, NextRequest;
     internal int Linked;
+    internal int ResetObservations;
+    internal bool BuiltinsReady;
+    internal ulong EnabledBuiltins, AvailableBuiltins;
     bool faulted, disposed;
 
     internal CommunityScript(string directory, CommunityPlugin plugin, long seconds = 0, int window = 0, int count = 0) {
@@ -140,7 +150,8 @@ internal sealed class CommunityScript : IDisposable
         // Omit observations even if a script replaces instance.dispatch entirely.
         string call = "instance.dispatch('" + kind + "'," + index + "," + Elapsed(seconds) + "," +
             (plugin.Allows("client.window") ? window : -1) + "," +
-            (plugin.Allows("client.pluginCount") ? count : -1) + "," + Quote(data) + ");'1'";
+              (plugin.Allows("client.pluginCount") ? count : -1) + "," + Quote(data) + "," +
+              (Interlocked.Exchange(ref ResetObservations,0) != 0 ? "true" : "false") + ");'1'";
         int timeout = kind == "start" ? 1500 : 150;
         lock (gate) {
             Exchange(call,timeout);
@@ -163,7 +174,8 @@ internal sealed class CommunityScript : IDisposable
         for (int i = 0; i < bits.Length; ++i) if (bits[i] == '1') result |= 1UL << i;
         if (result != 0 && !plugin.Allows("links.removeParams")) throw new InvalidDataException();
         if (plugin.Storage != null || plugin.Allows("ui.panel") || plugin.Allows("timers") ||
-            plugin.Allows("network") || plugin.Allows("ui.notifications"))
+            plugin.Allows("network") || plugin.Allows("ui.notifications") || plugin.Allows("ui.integrate") ||
+            plugin.Allows("ui.modify") || plugin.Allows("commands") || plugin.Allows("shortcuts"))
             Interlocked.Exchange(ref Linked,1);
         return result;
     }

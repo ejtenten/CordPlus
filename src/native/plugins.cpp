@@ -30,6 +30,7 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     Prefs.methods[3] = Prefs.methods[4] = Prefs.methods[5] = reinterpret_cast<Word>(&CheckPlugin);
     if (settings) {
         badgeSettings(&parent, ctx);
+        appendActions(&parent,0,128);
         removal(&parent, ctx);
         IntoAny(out, &parent);
         return;
@@ -51,6 +52,11 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     Query query = {};
     bool favorites = false;
 #endif
+    if (hasActions(2048)) {
+        sectionText(&parent, "Plugin actions");
+        appendActions(&parent,0,2048);
+    }
+    localCommands(&parent, ctx, window, query);
     // Take one snapshot so a star change cannot duplicate a tile between sections.
     Word custom[4] = {}, starred[4] = {};
     if (Badges.view) {

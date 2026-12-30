@@ -55,24 +55,32 @@ extern "C" {
     void ReleaseField(Entity*);
 }
 
-__declspec(noinline) static Query searchBox(Div* parent, Context* ctx, void* window) {
-    if (!Search.app || Search.window != window || Search.app != ctx->app) {
-        if (Search.app) ReleaseField(&Search.field);
-        NewField(&Search.field, ctx->app, window);
-        Search.app = ctx->app;
-        Search.window = window;
-    }
-    SearchBox seed, box;
-    MakeSearch(&seed, &Search.field);
-    constexpr char id[] = "cordplus-plugin-search";
-    SearchId(&box, &seed, id, sizeof(id) - 1);
-    box.placeholder = literal("Search for a plugin...");
-    box.label = literal("Search plugins");
-    Div next;
-    AddSearch(&next, parent, &box);
-    *parent = next;
-    const Byte* value = ReadField(&Search.field, ctx->app) + 0x98;
+static Query fieldValue(SearchState& state) {
+    const Byte* value = ReadField(&state.field, state.app) + 0x98;
     if (*value < 24) return {reinterpret_cast<const char*>(value + 1), *value};
     auto str = reinterpret_cast<const SharedString*>(value);
     return {str->text + (*value == 24 ? 0 : 16), str->size};
+}
+
+__declspec(noinline) static void addField(Div* parent, Context* ctx, void* window, SearchState& state, bool args) {
+    if (!state.app || state.window != window || state.app != ctx->app) {
+        if (state.app) ReleaseField(&state.field);
+        NewField(&state.field, ctx->app, window);
+        state.app = ctx->app;
+        state.window = window;
+    }
+    SearchBox seed, box;
+    MakeSearch(&seed, &state.field);
+    auto id = args ? literal("cordplus-command-args") : literal("cordplus-plugin-search");
+    SearchId(&box, &seed, id.text, id.size);
+    box.placeholder = args ? literal("Command arguments (optional)") : literal("Search for a plugin...");
+    box.label = args ? literal("Local command arguments") : literal("Search plugins");
+    Div next;
+    AddSearch(&next, parent, &box);
+    *parent = next;
+}
+
+__declspec(noinline) static Query searchBox(Div* parent, Context* ctx, void* window) {
+    addField(parent, ctx, window, Search, false);
+    return fieldValue(Search);
 }

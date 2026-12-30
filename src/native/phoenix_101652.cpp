@@ -66,18 +66,23 @@ extern "C" Div* ProfileName(Div* out, Div* row, Any* name, Word id) {
 #ifdef CP_101989
     // profile-name is a column in this layout. Keep the name and devices
     // in one horizontal child, leaving the other profile fields alone.
-    if (unsigned states = devices(id, Option::profiles)) {
+    unsigned states = devices(id, Option::profiles);
+    Div actions;
+    bool extra = actionRow(&actions,id,4);
+    if (states || extra) {
         Div seed, line;
         stack(&seed, false, 0);
         DivStyle(&seed)[Style::AlignItems] = Style::Center;
         AddName(&line, &seed, name);
-        addDeviceIcons(&line, states, 20);
+        if (states) addDeviceIcons(&line, states, 20);
+        if (extra) append(&line,&actions);
         IntoAny(name, &line);
     }
     AddName(out, row, name);
 #else
     AddName(out, row, name);
     addDeviceIcons(out, devices(id, Option::profiles), 20);
+    appendActions(out,id,4);
 #endif
     return out;
 }

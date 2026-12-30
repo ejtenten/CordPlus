@@ -4,16 +4,12 @@ PUBLIC CachedEdit, InlineEdit, EditedBody
 EXTERN CommunityBody:PROC, CommunityMenu:PROC
 EXTERN HistoryOn:BYTE, CloneEdit:PROC, CaptureEdit:PROC, AppendHistory:PROC, AddTime:PROC
 CachedEdit PROC
-    cmp HistoryOn, 0
-    je CloneEdit
     mov r8, rbx
     mov r9, [rsi+180h]
     jmp CaptureEdit
 CachedEdit ENDP
 
 InlineEdit PROC
-    cmp HistoryOn, 0
-    je CloneEdit
     lea r8, [r12+r13]
     mov r9, [rdx+0D0h]
     jmp CaptureEdit
@@ -25,15 +21,11 @@ InlineEdit ENDP
 PUBLIC ReplaceEdit, SharedEdit
 EXTERN CaptureReplacement:PROC, memcpy:PROC
 ReplaceEdit PROC
-    cmp HistoryOn, 0
-    je memcpy
     mov r9, rdi
     jmp CaptureReplacement
 ReplaceEdit ENDP
 
 SharedEdit PROC
-    cmp HistoryOn, 0
-    je memcpy
     lea r9, [rsi+10h]
     jmp CaptureReplacement
 SharedEdit ENDP
@@ -227,6 +219,8 @@ MenuReactions ENDP
 MessageMenu PROC
     mov rcx, [rbp+1040h]
     mov rcx, [rcx+1E8h]
+    lea rdx, [rbp+0F80h]
+    mov r8, [rbp+1068h]
     call CommunityMenu
     test al, al
     jz ordinaryMenu

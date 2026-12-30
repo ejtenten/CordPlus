@@ -117,6 +117,7 @@ extern "C" bool RefreshDeleted(EventList* events, IdList* ids, Word channel) {
     Word remaining = 0;
     for (Word i = 0; i < ids->count; ++i) {
         Word id = ids->data[i];
+        pluginEvent(16384,id,channel,0);
         auto mark = marker(id);
         if (!mark || *mark != (id | pending)) {
             if (remaining != i) ids->data[remaining] = id;
@@ -144,15 +145,22 @@ extern "C" bool RefreshDeleted(EventList* events, IdList* ids, Word channel) {
 // Use the native leading stripe with a transparent fill. Tint only the body.
 constexpr unsigned deletedRed = 0xf23f43ff;
 
+struct MessagePatch {
+    unsigned color, stripe, hidden;
+};
+static MessagePatch messagePatch(Word id);
+
 extern "C" void MarkDeleted(unsigned* style, Word id) {
-    if (!IsDeleted(id)) return;
+    unsigned stripe = IsDeleted(id) ? deletedRed : messagePatch(id).stripe;
+    if (!stripe) return;
     style[0] = 1;
-    style[1] = deletedRed & ~255u;
-    style[2] = deletedRed;
+    style[1] = stripe & ~255u;
+    style[2] = stripe;
 }
 
 extern "C" void MarkText(Word id, Hsla* color) {
-    if (IsDeleted(id)) Color(color, deletedRed);
+    unsigned text = IsDeleted(id) ? deletedRed : messagePatch(id).color;
+    if (text) Color(color,text);
 }
 
 struct MessageBar {
@@ -212,7 +220,15 @@ extern "C" Word* FilterReactions(Word* out, const void* state, const CachedMessa
 }
 
 extern "C" void* MessageActions(const MessageBar* bar, void* palette, Byte mode) {
-    if (!IsDeleted(bar->id)) return NativeActions(bar, palette, mode);
+    if (!IsDeleted(bar->id)) {
+        unsigned hidden = messagePatch(bar->id).hidden;
+        if (!hidden) return NativeActions(bar, palette, mode);
+        MessageBar copy = *bar;
+        if (hidden & 1) copy.quickCount = 0;
+        if (hidden & 2) copy.trash = 0;
+        if (hidden & 4) copy.more = 0;
+        return NativeActions(&copy,palette,mode);
+    }
     // The renderer borrows both vectors. Leave the owner's lengths intact
     // so Phoenix can still release every original item after rendering.
     MessageBar local = *bar;
@@ -307,7 +323,10 @@ extern "C" void AppendLogRemoval(void* groups, void* owner, Word id) {
     PushMenuGroup(groups, &group);
 }
 
+static bool pluginCommand(Word value);
+
 extern "C" void MessageCommand(MessageContext* context, Byte command, Word id, Byte shift) {
+    if (command == 7 && pluginCommand(id)) return;
     if (command == 7 && (id & logAction)) {
         id &= ~logAction;
         if (IsDeleted(id)) removeLogEntry(context, id);

@@ -2,6 +2,7 @@
 
 #include "actions.hpp"
 #include "../badges/presence.hpp"
+#include "local.hpp"
 
 __declspec(noinline) void checkUpdates() {
     Badges.share = readChoice(L"Badges", L"Share", true);
@@ -69,8 +70,25 @@ static void pluginSettingsClick(Capture* item, void* app) {
 
 extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
     if (!item) return;
+    if (item->index & 0x80000000u) {
+        if (app) {
+#ifdef CP_101989
+            static_cast<Byte*>(app)[0x5f8] = 0;
+#else
+            static_cast<Byte*>(app)[0x5f0] = 0;
+#endif
+        }
+        auto view = Badges.view;
+        if (view && unsigned(view->accountGeneration) == item->prompt)
+            view->bridge.click(item->index & 0x7fffffffu,(Word(item->generation) << 32) | item->entity);
+        return;
+    }
+    if (item->index >= selectCommand) {
+        commandClick(item, app);
+        return;
+    }
     if (item->index >= addCommunity) {
-        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= libraryReview + 2048)
+        if (ShowPlugins != 1 || PromptOpen || item->change.handled || item->index >= communityInfo + 256)
             return;
         item->change.handled = true;
         if (item->index == libraryMore) {
@@ -89,6 +107,18 @@ extern "C" void CheckPlugin(Capture* item, Word, void* window, void* app) {
             view = Badges.view;
         }
         auto& state = view->community;
+        if (item->index >= communityInfo) {
+            unsigned flags = state.cards[item->index - communityInfo].flags;
+            if ((flags & 9) != 9) return;
+            // Snapshot only the diagnostic codes. Never borrow script data across frames.
+            Prefs.failure = flags >> 8;
+            PromptOpen = Byte(Panel::Failure);
+            ++Prefs.prompt;
+            if (state.command != state.handled) {
+                Notify(app, item->entity, item->generation);
+                return;
+            }
+        }
         if (state.command != state.handled) return;
         // A new serial distinguishes consecutive clicks on the same target.
         state.command = ((state.command + 65536) & 0xffff0000) | item->index |

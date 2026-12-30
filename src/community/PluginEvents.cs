@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 
 internal sealed partial class PluginSession {
     const int Feed = BadgeView.Feed;
-    uint feedSequence, feedClick;
+    uint feedSequence;
     int subscriptions;
     long nextProbe;
     ulong profile, channel;
@@ -23,11 +23,13 @@ internal sealed partial class PluginSession {
     sealed class Binding {
         internal PluginControl Item;
         internal CommunityScript Script;
-        internal int Slot, Index;
+        internal int Slot, Index, Token;
     }
 
     void RefreshIntegrations() {
         int mask = 0;
+        var old = new Dictionary<int,Binding>();
+        foreach (var binding in bindings) old.Add(binding.Slot*32 + binding.Index,binding);
         var current = new List<Binding>();
         for (int i = 0; i < scripts.Length; i++) {
             var script = scripts[i];
@@ -43,15 +45,19 @@ internal sealed partial class PluginSession {
             if (p.Allows("client.profiles")) mask |= 4;
             if (p.Allows("client.voice")) mask |= 64;
             if (p.Allows("client.theme")) mask |= 128;
+            if (p.Allows("client.builtins")) mask |= 1 << 23;
+            if (p.Allows("client.changes")) mask |= 16384 | 32768;
             for (int j = 0; j < script.Frame.Bindings.Count; j++) {
                 var item = script.Frame.Bindings[j];
-                switch (item.placement) {
-                    case "profile": mask |= 4; break;
-                    case "members": case "userMenu": mask |= 8; break;
-                    case "message": mask |= 16; break;
-                    case "messageMenu": mask |= 32; break;
-                }
-                current.Add(new Binding { Item = item, Script = script, Slot = i, Index = j });
+                if (item.hidden) continue;
+                if (NativeActions.Placement(item.placement) != 0) mask |= NativeActions.Click;
+                Binding b;
+                bool same = old.TryGetValue(i*32+j,out b) && b.Script == script &&
+                    (b.Item == item || (item.type != "patch" && item.serial > 0 && b.Item.serial == item.serial &&
+                    b.Item.placement == item.placement && b.Item.Caption == item.Caption &&
+                    b.Item.type == item.type && b.Item.value == item.value &&
+                    b.Item.priority == item.priority && b.Item.key == item.key));
+                current.Add(same ? b : new Binding { Item = item, Script = script, Slot = i, Index = j });
             }
         }
         if (((subscriptions ^ mask) & 2) != 0) {
@@ -79,15 +85,14 @@ internal sealed partial class PluginSession {
         view.Write(Feed,mask);
         bool changed = bindings.Count != current.Count;
         for (int i = 0; !changed && i < current.Count; ++i) {
-            var a = current[i];
-            var b = bindings[i];
-            changed = a.Script != b.Script || a.Item.placement != b.Item.placement ||
-                a.Item.Caption != b.Item.Caption || a.Item.key != b.Item.key;
+            changed = current[i] != bindings[i];
         }
         if (changed) {
             bindings.Clear();
             bindings.AddRange(current);
-            if (dispatcher.CheckAccess()) CloseSurfaces();
+            PublishActions();
+            PublishCommands();
+            Refresh();
         }
     }
 
@@ -95,8 +100,13 @@ internal sealed partial class PluginSession {
     void Deliver(int slot, CommunityScript owner, string kind, int index, string data) {
         if (scripts[slot] != owner || stop.WaitOne(0)) return;
         if (owner.Busy) {
-            if (owner.Queue.Count < (kind == "response" ? 68 : 64))
-                owner.Queue.Enqueue(() => Deliver(slot,owner,kind,index,data));
+            if (owner.Queue.Count < (kind == "response" ? 68 : 64)) {
+                long account = view.ReadInt64(BadgeView.AccountGeneration);
+                owner.Queue.Enqueue(() => {
+                    if (kind != "client" || view.ReadInt64(BadgeView.AccountGeneration) == account)
+                        Deliver(slot,owner,kind,index,data);
+                });
+            }
         } else RunEvent(slot,kind,index,ActiveCount(),data);
     }
 
@@ -115,10 +125,43 @@ internal sealed partial class PluginSession {
     [DataContract]
     internal sealed class EventData {
         [DataMember] public string name, id, channelId, text;
+        [DataMember(EmitDefaultValue=false)] public bool? enabled, available;
         internal string Encode() {
             using (var buffer = new MemoryStream()) {
                 new DataContractJsonSerializer(typeof(EventData)).WriteObject(buffer,this);
                 return CommunityPlugin.Utf8.GetString(buffer.ToArray());
+            }
+        }
+    }
+
+    [DataContract]
+    sealed class Builtin {
+        [DataMember] public string id { get; set; }
+        [DataMember] public string name { get; set; }
+    }
+    Builtin[] builtins;
+    void PollBuiltins() {
+        if (builtins == null) {
+            using (var stream = typeof(PluginSession).Assembly.GetManifestResourceStream("CordPlus.Builtins"))
+                builtins = (Builtin[])new DataContractJsonSerializer(typeof(Builtin[])).ReadObject(stream);
+        }
+        ulong enabled = view.ReadUInt64(Feed+24), available = view.ReadUInt64(Feed+32);
+        for (int i = 0; i < scripts.Length; i++) {
+            var s = scripts[i];
+            if (s == null || !plugins[i].Allows("client.builtins")) continue;
+            ulong changes = !s.BuiltinsReady ? ulong.MaxValue :
+                (s.EnabledBuiltins ^ enabled) | (s.AvailableBuiltins ^ available);
+            if (changes == 0 || s.Busy) continue;
+            s.BuiltinsReady = true;
+            s.EnabledBuiltins = enabled;
+            s.AvailableBuiltins = available;
+            for (int j = 0; j < builtins.Length && j < 64; ++j) {
+                ulong bit = 1UL << j;
+                if ((changes & bit) == 0) continue;
+                Deliver(i,s,"client",0,new EventData {
+                    name="builtinChange", id=builtins[j].id, text=builtins[j].name,
+                    enabled=(enabled & available & bit)!=0, available=(available & bit)!=0
+                }.Encode());
             }
         }
     }
@@ -250,7 +293,26 @@ internal sealed partial class PluginSession {
     }
 
     void PollIntegrations() {
+        if (actions.AccountChanged()) {
+            observed.Clear();
+            history.Clear();
+            profile = channel = 0;
+            feedSequence = view.ReadUInt32(BadgeView.AccountFeed);
+            profileAt = 0;
+            probe = null;
+            previous = new Selection();
+            foreach (var b in bindings) b.Token = 0;
+            foreach (var script in scripts) if (script != null) {
+                Interlocked.Exchange(ref script.ResetObservations,1);
+                script.BuiltinsReady = false;
+            }
+            PublishActions();
+            PublishCommands(true);
+            Refresh();
+        }
+        PollCommands();
         if (subscriptions == 0 && bindings.Count == 0) return;
+        if ((subscriptions & (1 << 23)) != 0) PollBuiltins();
         if ((subscriptions & 3) != 0) Messages();
         long stamp = view.ReadInt64(Feed+16);
         if ((subscriptions & 4) != 0 && stamp != 0 && stamp != profileAt) {
@@ -258,17 +320,10 @@ internal sealed partial class PluginSession {
             if (id != 0 && (id != profile || stamp - profileAt > 1500)) {
                 profile = id;
                 Emit("client.profiles","userProfileOpen",id.ToString());
-                ShowContext("profile",id);
             }
             profileAt = stamp;
         }
-        uint click = view.ReadUInt32(Feed+36);
-        if (click != feedClick) {
-            feedClick = click;
-            var placement = view.ReadInt32(Feed+32);
-            ShowContext(placement == 16 ? "message" : placement == 32 ? "messageMenu" : "members",
-                view.ReadUInt64(Feed+24));
-        }
+        if ((subscriptions & (NativeActions.Click|16384|32768)) != 0) actions.Poll(OnNativeAction,OnCacheChange);
         if ((subscriptions & (1|64|128)) != 0 && elapsed.ElapsedMilliseconds >= nextProbe) {
             nextProbe = elapsed.ElapsedMilliseconds + 1000;
             if (probe != null && probe.IsCompleted) {
@@ -281,6 +336,11 @@ internal sealed partial class PluginSession {
                 probe = Task.Run(() => Probe(handle,mask));
             }
         }
-        if (bindings.Count > 0) PositionSurfaces();
+        if (bindings.Exists(b => b.Item.placement == "shortcut")) PollShortcuts();
+    }
+
+    void OnCacheChange(int kind,ulong id,ulong room) {
+        if ((subscriptions & kind) == 0) return;
+        Emit("client.changes",kind == 16384 ? "messageDelete" : "messageEdit",id.ToString(),room.ToString());
     }
 }
