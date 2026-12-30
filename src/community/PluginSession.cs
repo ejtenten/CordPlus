@@ -16,15 +16,7 @@ internal sealed partial class PluginSession : IDisposable
     const int Base = BadgeView.Community, Cards = Base + 4136, Slots = 256;
     readonly CommunityPlugin[] plugins = new CommunityPlugin[Slots];
     readonly CommunityScript[] scripts = new CommunityScript[Slots];
-    // Low byte: 8 = disabled after failure. The upper bytes are session-only GPUI diagnostics.
-    readonly int[] failures = new int[Slots];
-    readonly List<Task> retiring = new List<Task>();
-    enum Stage { Worker, Start, Action, Timer, Link, Stop, Event }
-    void RecordFailure(int slot, Stage stage, Exception ex) {
-        int reason = ex is TimeoutException ? 1 : ex is InvalidDataException ? 3 :
-            ex == null || ex is IOException ? 2 : 0;
-        failures[slot] = 8 | ((int)stage << 8) | (reason << 16);
-    }
+    readonly bool[] failed = new bool[Slots];
     readonly bool linksUnavailable;
     readonly LibraryItem[] library = new LibraryItem[BadgeView.LibrarySlots];
     readonly Dictionary<Tuple<string,string,string,string,string,string,string>,int> assigned =
@@ -66,7 +58,6 @@ internal sealed partial class PluginSession : IDisposable
             }
         } catch (ArgumentException) {}
         catch (InvalidOperationException) {}
-        catch (System.ComponentModel.Win32Exception) {}
     }
 
     internal PluginSession(string data, MemoryMappedViewAccessor view, int pid,
@@ -117,15 +108,7 @@ internal sealed partial class PluginSession : IDisposable
                 ApplyFrame(plugin,script,script.Frame);
                 script.NextTick = Seconds + script.Frame.Interval;
                 script.LastSave = Seconds;
-            } catch (Exception ex) {
-                var failedScript = Interlocked.Exchange(ref scripts[slot],null);
-                RecordFailure(slot,Stage.Start,ex);
-                plugin.Enabled = false;
-                if (failedScript != null) {
-                    try { failedScript.Dispose(); } catch (Exception) { view.Write(Base+24,1); }
-                }
-                try { plugin.Save(directory,true); } catch (Exception) { view.Write(Base+24,1); }
-            }
+            } catch (Exception) { failed[slot] = true; }
         });
         for (int i = 0; i < next; i++) if (plugins[i] != null) CardFlags(i);
         RefreshIntegrations();
@@ -136,12 +119,9 @@ internal sealed partial class PluginSession : IDisposable
     void Run() {
         dispatcher = Dispatcher.CurrentDispatcher;
         feedSequence = view.ReadUInt32(BadgeView.Feed+4);
-        actions = new NativeActions(view);
+        feedClick = view.ReadUInt32(BadgeView.Feed+36);
         Thread worker = null;
         try {
-            actions.Begin();
-            actions.End(0,0);
-            PublishCommands(true);
             view.Write(Base, 0);
             if (!linksUnavailable) view.Write(Base+28, 0);
             view.Write(Base+16, view.ReadInt32(Base+12));
@@ -190,10 +170,6 @@ internal sealed partial class PluginSession : IDisposable
         finally {
             stop.Set();
             view.Write(BadgeView.Feed,0);
-            actions.Begin();
-            actions.End(0,0);
-            bindings.Clear();
-            PublishCommands(true);
             CloseSurfaces();
             if (worker != null && worker.IsAlive) worker.Join();
             view.Write(Base, 0);
@@ -204,9 +180,8 @@ internal sealed partial class PluginSession : IDisposable
                     Finish(i);
                     if (script.Dirty) plugins[i].Save(directory,true);
                 } catch (Exception) {}
-                try { script.Dispose(); } catch (Exception) { view.Write(Base+24,1); }
+                script.Dispose();
             });
-            Task.WaitAll(retiring.ToArray());
         }
     }
 
@@ -344,7 +319,7 @@ internal sealed partial class PluginSession : IDisposable
             dialog.Activate();
         } else if (action >= 576 && plugins[i] != null) {
             if (action < 832) {
-                if (failures[i] == 0 && !Blocked(plugins[i])) Enable(i, value);
+                if (!failed[i] && !Blocked(plugins[i])) Enable(i, value);
             }
             else {
                 bool was = plugins[i].Favorite;
@@ -365,7 +340,7 @@ internal sealed partial class PluginSession : IDisposable
     int Publish(CommunityPlugin p, CommunityScript active = null, bool restoring = false) {
         int i = next++, card = Cards + 384*i;
         plugins[i] = p;
-        failures[i] = 0;
+        failed[i] = p.UpdateOnly;
         Interlocked.Exchange(ref scripts[i], active);
         Write(card+4, p.Name);
         Write(card+68, p.Description);
@@ -373,7 +348,6 @@ internal sealed partial class PluginSession : IDisposable
         Write(card+288, "cordplus-tile-custom-" + i);
         Write(card+316, "cordplus-gear-custom-" + i);
         Write(card+344, "cordplus-star-custom-" + i);
-        Write(card+372, "cp-info-" + i.ToString("D3",System.Globalization.CultureInfo.InvariantCulture));
         if (!restoring) Flags(i);
         return i;
     }
@@ -382,8 +356,7 @@ internal sealed partial class PluginSession : IDisposable
         var p = plugins[i];
         Thread.MemoryBarrier();
         // Keep the user's choice on disk across a temporarily unavailable API.
-        int state = p != null && (Blocked(p) || p.UpdateOnly) ? 16 :
-            failures[i] != 0 ? failures[i] : scripts[i] != null ? 2 : 0;
+        int state = p != null && Blocked(p) ? 16 : failed[i] ? 8 : scripts[i] != null ? 2 : 0;
         view.Write(Cards + 384*i, p == null ? 0 : 1 | state | (p.Favorite ? 4 : 0) | (updates[i] ? 32 : 0));
     }
 
@@ -425,10 +398,6 @@ internal sealed partial class PluginSession : IDisposable
             var s = scripts[i];
             var p = plugins[i];
             if (s == null || s.Busy) continue;
-            if (s.Exited) {
-                StopFailed(i,s);
-                continue;
-            }
             if (p.Allows("client.window") && !sampled) {
                 windowState = ReadWindow();
                 sampled = true;
@@ -493,38 +462,19 @@ internal sealed partial class PluginSession : IDisposable
             }
             if (newBindings) RefreshIntegrations();
             if (redraw && window != null) window.RefreshPanel(p);
-        } catch (Exception ex) {
-            var stage = kind == "tick" ? Stage.Timer :
-                kind == "action" || kind == "binding" ? Stage.Action : Stage.Event;
-            StopFailed(i,s,stage,ex);
+        } catch (Exception) {
+            if (scripts[i] != s || stop.WaitOne(0)) return;
+            failed[i] = true;
+            Enable(i,false);
+            if (window != null) window.RefreshPanel(p);
             return;
         } finally { s.Busy = false; }
-        while (!s.Busy && scripts[i] == s && s.Queue.Count > 0) s.Queue.Dequeue()();
-        if (!s.Busy && scripts[i] == s && s.PendingAction >= 0) {
+        if (s.Queue.Count > 0) s.Queue.Dequeue()();
+        else if (s.PendingAction >= 0) {
             int pending = s.PendingAction;
             s.PendingAction = -1;
             Click(p,pending);
         }
-    }
-
-    // Called on the dispatcher. Detach first, even if persisting the disabled
-    // flag or releasing a dead process fails. Never stop a replacement instance.
-    void StopFailed(int slot, CommunityScript owner, Stage stage = Stage.Worker, Exception ex = null) {
-        if (stop.WaitOne(0) || scripts[slot] != owner) return;
-        var plugin = plugins[slot];
-        Interlocked.Exchange(ref scripts[slot],null);
-        RecordFailure(slot,stage,ex);
-        plugin.Enabled = false;
-        owner.Queue.Clear();
-        // A hung worker can take several seconds to exit. Its independent
-        // shutdown must not occupy the dispatcher serving healthy scripts.
-        retiring.RemoveAll(task => task.IsCompleted);
-        retiring.Add(Task.Run(() => {
-            try { owner.Dispose(); } catch (Exception) { Error(); }
-        }));
-        try { Flags(slot); } catch (Exception) { Error(); }
-        try { plugin.Save(directory,true); } catch (Exception) { Error(); }
-        try { if (window != null) window.RefreshPanel(plugin); } catch (Exception) { Error(); }
     }
 
     void Finish(int i) {
@@ -532,7 +482,7 @@ internal sealed partial class PluginSession : IDisposable
         if (s == null) return;
         try {
             ApplyFrame(plugins[i],s,s.Dispatch("stop",0,Seconds,windowState,ActiveCount()));
-        } catch (Exception ex) { RecordFailure(i,Stage.Stop,ex); }
+        } catch (Exception) { failed[i] = true; }
     }
 
     int CountAfterStart(bool replacingActive) {
@@ -555,19 +505,19 @@ internal sealed partial class PluginSession : IDisposable
         var p = plugins[index];
         if (p.UpdateOnly) return;
         CommunityScript fresh = null;
-        if (enabled && !Blocked(p) && failures[index] == 0) {
+        if (enabled && !Blocked(p) && !failed[index]) {
             int count = CountAfterStart(scripts[index] != null);
             try {
                 fresh = StartActive(p, count);
             }
-            catch (Exception ex) {
+            catch {
                 if (scripts[index] != null) throw;
-                RecordFailure(index,Stage.Start,ex);
+                failed[index] = true;
                 Flags(index);
                 return;
             }
         }
-        if (!enabled && failures[index] == 0) Finish(index);
+        if (!enabled && !failed[index]) Finish(index);
         bool was = p.Enabled;
         var oldStorage = p.Storage;
         if (fresh != null && p.Storage != null) p.Storage = fresh.Frame.Values;
@@ -629,7 +579,7 @@ internal sealed partial class PluginSession : IDisposable
         if (reuse) {
             retired = Interlocked.Exchange(ref scripts[old], fresh);
             plugins[old] = p;
-            failures[old] = 0;
+            failed[old] = false;
             updates[old] = false;
             Flags(old);
         } else {
@@ -687,9 +637,13 @@ internal sealed partial class PluginSession : IDisposable
             var script = Volatile.Read(ref scripts[i]);
             if (script == null || !script.UsesLinks) continue;
             try { mask |= script.Filter(parts,Seconds); }
-            catch (Exception ex) {
+            catch (Exception) {
                 int index = i;
-                dispatcher.BeginInvoke(new Action(() => StopFailed(index,script,Stage.Link,ex)));
+                dispatcher.BeginInvoke(new Action(() => {
+                    if (scripts[index] != script) return;
+                    failed[index] = true;
+                    Enable(index, false);
+                }));
                 // Other isolated scripts can still filter this same link.
                 continue;
             }

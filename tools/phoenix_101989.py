@@ -1,11 +1,9 @@
 """Windows x64, Phoenix 2.0.101989. Only the original retail image is a build input."""
 
-from native_layout import CODE_RESERVE
-
 VERSION = "2.0.101989"
 ORIGINAL = "12419bc30b7ed74ed5d02dbbf6da0a9ae6df7266c8d2153a9c93f461b2737085"
 UI = 0x21F07000
-STATE = UI + CODE_RESERVE
+STATE = UI + 0x18000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 232689152  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x21EF4A00

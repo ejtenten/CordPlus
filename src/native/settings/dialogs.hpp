@@ -32,25 +32,6 @@ __declspec(noinline) static void optionBody(Div* body, Context* ctx, Panel panel
     length(style, Style::PaddingLeft, 20);
     length(style, Style::PaddingRight, 20);
     length(style, Style::PaddingBottom, 12);
-    if (panel == Panel::Failure) {
-        // Codes shared with PluginSession.RecordFailure. No exception text or user data crosses into GPUI.
-        switch (Prefs.failure & 255) {
-            case 1: sectionText(body, "Starting the plugin"); break;
-            case 2: sectionText(body, "Handling an action"); break;
-            case 3: sectionText(body, "Running a timer"); break;
-            case 4: sectionText(body, "Checking a link"); break;
-            case 5: sectionText(body, "Stopping the plugin"); break;
-            case 6: sectionText(body, "Handling an event"); break;
-            default: sectionText(body, "Running the plugin"); break;
-        }
-        switch (Prefs.failure >> 8) {
-            case 1: sectionText(body, "The plugin exceeded its time limit.", true); break;
-            case 2: sectionText(body, "The plugin process stopped unexpectedly.", true); break;
-            case 3: sectionText(body, "The plugin returned invalid data.", true); break;
-            default: sectionText(body, "The plugin could not finish this operation.", true); break;
-        }
-        return;
-    }
     if (panel == Panel::Devices)
         sectionText(body, "Show device icons");
     else if (panel == Panel::Typing)
@@ -68,8 +49,7 @@ __declspec(noinline) static void optionBody(Div* body, Context* ctx, Panel panel
 
 __declspec(noinline) static void pluginDialog(Any* out, Context* ctx) {
     Panel panel = Panel(PromptOpen);
-    auto title = panel == Panel::Failure ? literal("Plugin error")
-                 : panel == Panel::Devices  ? literal("PlatformIndicators")
+    auto title = panel == Panel::Devices  ? literal("PlatformIndicators")
                  : panel == Panel::Typing ? literal("SilentTyping")
                                           : literal("NoReplyMention");
     Modal dialog, withBody;
@@ -119,7 +99,6 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
     bool removing = PromptOpen == Byte(Panel::Removal);
     bool sameFrame = Prefs.frame == ctx->entity && Prefs.generation == ctx->generation;
     if (!sameFrame || ShowPlugins != 1) Prefs.libraryRequested = false;
-    if ((!sameFrame || ShowPlugins != 1) && Prefs.selectedCommand) clearSelection();
 #ifdef CP_IMAGE_BACKGROUND
     if ((!sameFrame || ShowPlugins != 1) && Badges.view)
         Badges.view->preview.closed = Badges.view->editor;

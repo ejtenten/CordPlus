@@ -35,11 +35,8 @@ internal sealed class CommunityPlugin
     internal static readonly Dictionary<string,string> Access = new Dictionary<string,string> {
         {"ui.notifications", "Show notifications and dialogs labelled with this plugin's name."},
         {"ui.integrate", "Add controls alongside visible Discord elements and receive their IDs on click."},
-        {"ui.modify", "Change message colors and hide quick reactions, Delete or More on the message toolbar."},
         {"client.navigation", "Read the selected channel and server identifiers."},
         {"client.messages", "Read visible messages and edits in the currently open conversation."},
-        {"client.builtins", "Read which built-in CordPlus plugins are enabled and available."},
-        {"client.changes", "Receive message and channel IDs when the local cache processes edits or deletions."},
         {"client.voice", "Read voice connection changes."},
         {"client.profiles", "Receive the identifier of an opened user profile."},
         {"client.theme", "Read changes to the Discord theme."},

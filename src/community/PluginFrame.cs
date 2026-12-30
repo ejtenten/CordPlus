@@ -51,12 +51,11 @@ internal sealed class PluginFrame
         Dictionary<string,string> previous = null, List<PluginControl> registered = null) {
         Check(text.Length <= 4 * 1024 * 1024);
         var lines = text.Split('\n');
-        Check(lines.Length <= 722 && lines[0].StartsWith("T:", StringComparison.Ordinal));
+        Check(lines.Length <= 721 && lines[0].StartsWith("T:", StringComparison.Ordinal));
         var result = new PluginFrame { Values = previous ?? new Dictionary<string,string>(), Raw = text, Interval = Number(lines[0].Substring(2),3600) };
         if (registered != null) result.Bindings = registered;
         Check(result.Interval == 0 || plugin.Allows("timers"));
         HashSet<string> changed = null;
-        bool bindingsStarted = false;
         for (int i = 1; i < lines.Length; ++i) {
             var line = lines[i];
             Check(line.Length >= 3 && line[1] == ':');
@@ -68,13 +67,6 @@ internal sealed class PluginFrame
                     result.Controls.Add(PluginControl.Read(value));
                     break;
                 case 'B': {
-                    if (value == "[]") {
-                        Check(!bindingsStarted);
-                        bindingsStarted = true;
-                        result.Bindings = new List<PluginControl>();
-                        break;
-                    }
-                    bindingsStarted = true;
                     Check(result.Bindings.Count < 32);
                     var item = PluginControl.Read(value);
                     item.CheckBinding(plugin);

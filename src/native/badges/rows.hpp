@@ -7,7 +7,6 @@ extern "C" void* NewTimeRow();
 extern "C" void* AddTime(void*, void*);
 extern "C" Div* AddName(Div*, Div*, Any*);
 static void* pluginHost(void*, Word, unsigned);
-static void appendActions(Div*, Word, unsigned);
 static void addRowBadge(Div*, Word);
 static void* addMemberBadge(void*, Word);
 
@@ -28,7 +27,6 @@ extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) 
     if (dm && dm->channelType == 1 && dm->hasRecipient == 1) {
         addDeviceIcons(out, devices(dm->recipient, Option::dmList), 16);
         addRowBadge(out, dm->recipient);
-        appendActions(out,dm->recipient,256);
     }
     return out;
 }
@@ -43,5 +41,5 @@ extern "C" void* MemberName(void* name, void* decoration, Word id) {
 extern "C" void* BeforeTime(void* row, void* time, Word id) {
     // The alternate header builds the same row inside its time wrapper.
     if (!row) row = NewTimeRow();
-    return AddTime(pluginHost(addIndicators(row, id, Option::chat),id,512), time);
+    return AddTime(addIndicators(row, id, Option::chat), time);
 }

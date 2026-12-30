@@ -26,13 +26,7 @@ internal static class BadgeView
     internal const int Library = Community + 4136 + 256 * 384;
     internal const int LibrarySlots = 2048, LibraryStride = 440;
     internal const int Feed = Library + 8 + LibrarySlots * LibraryStride;
-    internal const int Bridge = Feed + 40 + 64 * 4136;
-    internal const int Actions = Bridge + 32 + 256 * 32;
-    internal const int Styles = Actions + 64 * 128;
-    internal const int Commands = Styles + 32, CommandEntries = Commands + 32 + 4096;
-    internal const int AccountFeed = CommandEntries + 1024 * 40;
-    internal const int AccountSignals = AccountFeed + 4, AccountGeneration = AccountFeed + 8;
-    internal const int Capacity = AccountFeed + 16;
+    internal const int Capacity = Feed + 40 + 64 * 4136;
 
     internal static bool IsCurrent(MemoryMappedViewAccessor view, long revision)
     {

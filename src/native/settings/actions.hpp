@@ -56,11 +56,5 @@ enum Action : unsigned {
     communityToggle = 576,
     communityStar = 832,
     communityGear = 1088,
-    libraryReview = 1344,
-    communityInfo = libraryReview + 2048,
-    selectCommand = 4096,
-    commandBack = selectCommand + 1024,
-    commandNext,
-    commandCancel,
-    commandRun
+    libraryReview = 1344
 };

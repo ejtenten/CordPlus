@@ -1,7 +1,7 @@
 #pragma once
 
 // PromptOpen is also cleared by the native settings navigation.
-enum class Panel : unsigned char { None, Removal, Devices, Typing, Replies, Images, Community, Failure };
+enum class Panel : unsigned char { None, Removal, Devices, Typing, Replies, Images, Community };
 
 // Keep names independent of catalog order. Inline strings need no absolute
 // pointers in the read-only section of the native object.

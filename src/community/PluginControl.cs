@@ -16,14 +16,7 @@ internal sealed class PluginControl {
     [DataMember] public string section { get; set; }
     [DataMember] public string icon { get; set; }
     [DataMember] public string placement { get; set; }
-    [DataMember] public int serial { get; set; }
-    [DataMember] public int priority { get; set; }
-    [DataMember] public bool hidden { get; set; }
     [DataMember] public string color { get; set; }
-    [DataMember] public string stripe { get; set; }
-    [DataMember] public bool hideQuickReactions { get; set; }
-    [DataMember] public bool hideDelete { get; set; }
-    [DataMember] public bool hideMore { get; set; }
     [DataMember] public int progress { get; set; }
     [DataMember] public int min { get; set; }
     [DataMember] public int max { get; set; }
@@ -100,33 +93,13 @@ internal sealed class PluginControl {
         }
     }
     internal void CheckBinding(CommunityPlugin p) {
-        if (placement == "messageStyle") {
-            Check(type == "patch" && p.Allows("ui.modify") &&
-                (color == null || Regex.IsMatch(color,@"\A#[0-9a-fA-F]{6}\z")) &&
-                (stripe == null || Regex.IsMatch(stripe,@"\A#[0-9a-fA-F]{6}\z")));
-            CheckTarget();
-            return;
-        }
         Check(Plain(label,48) && label.Length > 0);
         if (placement == "command")
             Check(p.Allows("commands") && key != null && Regex.IsMatch(key,@"\A[a-z][a-z0-9_-]{0,30}\z"));
         else if (placement == "shortcut")
             Check(p.Allows("shortcuts") && Regex.IsMatch(label,@"\A(Ctrl|Alt)(\+Shift)?\+[A-Z0-9]\z"));
-        else {
-            Check(p.Allows("ui.integrate") && placement != null &&
-                Regex.IsMatch(placement,@"\A(chat|messageMenu|userMenu|profile|channels|members|sidebar|header|message|direct|author|settings)\z"));
-            Check(type == null || (type == "badge" && (placement == "members" || placement == "profile" ||
-                placement == "direct" || placement == "author")));
-            CheckTarget();
-            Check(CommunityPlugin.Utf8.GetByteCount(Caption) <= 104);
-        }
-    }
-    void CheckTarget() {
-        ulong target;
-        Check(value == null || (NativeActions.Placement(placement) != 0 && placement != "settings" &&
-            NativeActions.Placement(placement) != 2048 &&
-            ulong.TryParse(value,out target) && target != 0 && target.ToString() == value));
-        Check(priority >= -1000 && priority <= 1000);
+        else Check(p.Allows("ui.integrate") && placement != null &&
+            Regex.IsMatch(placement,@"\A(chat|messageMenu|userMenu|profile|channels|members|sidebar|header|message)\z"));
     }
     internal void CheckRequest(CommunityPlugin p) {
         if (type == "get") {

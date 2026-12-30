@@ -155,8 +155,6 @@ SelectionMenu ENDP
 MessageMenu PROC
     mov r15, [rbp+1010h]
     mov rcx, [r15+1E8h]
-    lea rdx, [rbp+1038h]
-    mov r8, [rbp+1080h]
     call CommunityMenu
     test al, al
     mov rax, [rbp+1078h]

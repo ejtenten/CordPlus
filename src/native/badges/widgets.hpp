@@ -239,16 +239,12 @@ __declspec(noinline) static void* addMemberBadge(void* row, Word id) {
 
 #ifndef CP_101652
 extern "C" Any* ProfileName(Any* out, Div* name, Word id) {
-    unsigned states = devices(id, Option::profiles);
-    Div actions;
-    bool extra = actionRow(&actions,id,4);
-    if (states || extra) {
+    if (unsigned states = devices(id, Option::profiles)) {
         Div row;
         stack(&row, false, 0);
         DivStyle(&row)[Style::AlignItems] = Style::Center; // center the icon group on the name's line box
         append(&row, name);
-        if (states) addDeviceIcons(&row, states, 20);
-        if (extra) append(&row,&actions);
+        addDeviceIcons(&row, states, 20);
         IntoAny(out, &row);
     } else
         IntoAny(out, name);

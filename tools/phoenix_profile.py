@@ -1,11 +1,9 @@
 """Reference Phoenix x64 layout used to generate and verify the portable UI map."""
 
-from native_layout import CODE_RESERVE
-
 VERSION = "2.0.101321"
 ORIGINAL = "fac6bd3e5632a0a7f4cd810a9b1db23590eda81123a78bdd0446c4794746d1bc"
 UI = 0x1DF38000
-STATE = UI + CODE_RESERVE
+STATE = UI + 0x18000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 210966528  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x1DF27C00

@@ -3,8 +3,6 @@
 #include "../runtime/helpers.hpp"
 #include "../runtime/optional_plugins.hpp"
 #include "../background/scene.hpp"
-#include "../runtime/actions.hpp"
-#include "../runtime/local_commands.hpp"
 
 #include "version.h"
 
@@ -19,7 +17,7 @@ struct BadgeEntry {
 struct CommunityCard {
     unsigned flags;
     char name[64], description[192], id[28], tile[28], gear[28], star[28];
-    char info[12];
+    unsigned reserved[3];
 };
 struct CommunityView {
     unsigned active, command, handled, sequence, reply, size, error, ready;
@@ -47,7 +45,8 @@ struct PluginObservation {
 };
 struct PluginFeed {
     unsigned flags, sequence;
-    Word profile, profileTick, enabled, available;
+    Word profile, profileTick, target;
+    unsigned placement, click;
     PluginObservation messages[64];
 };
 static_assert(sizeof(PluginFeed) == 40 + 64 * 4136);
@@ -62,14 +61,9 @@ struct BadgeView {
     CommunityView community;
     LibraryView library;
     PluginFeed feed;
-    ActionBridge bridge;
-    LocalCommands commands;
-    unsigned accountFeed, accountSignals;
-    Word accountGeneration;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView) +
-              sizeof(PluginFeed) + sizeof(ActionBridge) + sizeof(LocalCommands) + 16);
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView) + sizeof(PluginFeed));
 // Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
 enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
 static bool canOpenDownload(UpdateState state) {
@@ -92,29 +86,10 @@ struct BadgeState {
     Word lastTry;
     long sending;
     Word pluginMethods[6];
-    struct MenuChoice {
-        Word id;
-        unsigned token, serial;
-    } choices[32];
-    unsigned menuSerial;
 };
 
 static_assert(sizeof(BadgeState) <= 4096 - 3120);
 extern "C" BadgeState Badges;
-
-static void publishBuiltins() {
-    if (!Badges.view) return;
-    Word enabled = 0, available = 0;
-#if CP_COUNT
-    for (unsigned i = 0; i < CP_COUNT; ++i) {
-        if (unavailable(i)) continue;
-        available |= Word(1) << i;
-        if (Plugins.enabled[i]) enabled |= Word(1) << i;
-    }
-#endif
-    Badges.view->feed.enabled = enabled;
-    Badges.view->feed.available = available;
-}
 
 template <class T> static T api(void* module, const char* name) {
     return reinterpret_cast<T>(Symbol(module, name));
@@ -169,7 +144,6 @@ static bool connectView(void* kernel, unsigned pid) {
     wchar_t name[48] = L"Local\\CordPlus.Badges.";
     Badges.view = static_cast<BadgeView*>(sharedView(kernel, pid, name, sizeof(BadgeView)));
     if (!Badges.view) return false;
-    publishBuiltins();
 #ifdef CP_101989
     // -1 means Phoenix cannot provide the link API on this build.
     if (UnavailablePlugin & 0x80) Badges.view->community.ready = ~0u;
@@ -216,20 +190,10 @@ struct PanelAccount {
 };
 
 extern "C" void AccountReady(const PanelAccount* user) {
-    Word previous = Plugins.account;
     bool first = !Badges.seen;
     Badges.seen = true;
     // The local indicator filter also applies while invisible or not sharing a badge.
     Plugins.account = user->hasId == 1 && user->id >= (Word(1) << 40) && !(user->id >> 63) ? user->id : 0;
-    if (previous != Plugins.account && Badges.view) {
-        auto view = Badges.view;
-        view->accountGeneration = view->accountGeneration + 1;
-        view->accountFeed = view->feed.sequence;
-        view->accountSignals = view->bridge.sequence;
-        view->feed.profile = view->feed.profileTick = 0;
-        for (auto& choice : Badges.choices) choice.token = 0;
-        view->accountGeneration = view->accountGeneration + 1;
-    }
     Plugins.desktopStatus = user->status <= 2 ? user->status + 1 : 0;
     Badges.owner = user->status <= 2 ? Plugins.account : 0;
     if (!Plugins.started) {

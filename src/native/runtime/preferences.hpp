@@ -1,7 +1,6 @@
 #pragma once
 
 #include "imports.hpp"
-#include "../gpui/search.hpp"
 
 // Storage uses one INI file in LocalAppData. Keys come from the compiled
 // catalog only. New keys added by editing the INI never register code.
@@ -19,10 +18,6 @@ struct Preferences {
     void* removing;
     unsigned libraryLimit;
     Word libraryFilter;
-    unsigned failure;
-    SearchState arguments;
-    Word commandAccount, commandFilter;
-    unsigned commandRevision, selectedCommand, commandPage, commandEpoch;
 };
 
 static_assert(sizeof(Preferences) <= 3008 - 2048);

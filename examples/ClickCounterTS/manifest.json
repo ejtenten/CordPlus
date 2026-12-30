@@ -1,9 +1,0 @@
-{
-  "id": "click_counter_ts",
-  "name": "Click Counter TS",
-  "author": "Example",
-  "version": "1.0.0",
-  "description": "Count clicks from a panel or CordPlus Settings.",
-  "permissions": ["ui.panel", "ui.actions", "ui.integrate", "storage.local"],
-  "assets": {"theme": "theme.css"}
-}
