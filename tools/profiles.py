@@ -104,15 +104,28 @@ def render_catalog(active, retired, history):
     return "\n".join(lines + ["}", ""])
 
 
-def prepare_catalog():
+def selected_profiles(option=None):
     active, retired = select_profiles(PROFILES)
+    if option is None:
+        return active, retired
+    ids = option.removeprefix("--only=").split(",")
+    selected = [p for p in active if str(p.number) in ids]
+    if ids != [str(p.number) for p in selected]:
+        raise ValueError("Expected active Phoenix builds in ascending order")
+    # Keep recognition for removal without advertising missing writers.
+    return selected, retired + [p for p in active if p not in selected]
+
+
+def prepare_catalog(option=None):
+    active, retired = selected_profiles(option)
     lines = (ROOT / "src/releases.txt").read_text(encoding="ascii").splitlines()
     history = read_history(active + retired, lines)
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
     (build / "Profiles.g.cs").write_text(render_catalog(active, retired, history), encoding="ascii")
     # The PowerShell compiler and publisher consume the very same selection.
-    plan = [{"build": str(p.number), "folder": p.folder, "history": history[p.number]} for p in active]
+    plan = [{"build": str(p.number), "original": p.original, "folder": p.folder,
+             "history": history[p.number]} for p in active]
     (build / "profiles.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="ascii")
 
 
@@ -120,7 +133,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--list"]:
         for profile in select_profiles(PROFILES)[0]:
             print(f"phoenix-2.0.{profile.number}.original")
+    elif len(sys.argv) == 2 and sys.argv[1].startswith("--only="):
+        prepare_catalog(sys.argv[1])
     elif len(sys.argv) == 1:
         prepare_catalog()
     else:
-        raise SystemExit("Usage: python tools/profiles.py [--list]")
+        raise SystemExit("Usage: python tools/profiles.py [--list | --only=BUILD,...]")

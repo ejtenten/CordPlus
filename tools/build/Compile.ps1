@@ -1,3 +1,42 @@
+function Save-PhoenixReferences([array]$Profiles) {
+    $work = New-Item -ItemType Directory -Force .work
+    $discord = Join-Path $env:LOCALAPPDATA 'Discord'
+    if (!(Test-Path -LiteralPath $discord -PathType Container)) { return }
+    foreach ($dir in Get-ChildItem -LiteralPath $discord -Directory -Filter 'phoenix-2.0.*') {
+        if ($dir.Name -notmatch '^phoenix-2\.0\.([1-9][0-9]{4,8})$') { continue }
+        $id = $Matches[1]
+        $target = Join-Path $work.FullName "$($dir.Name).original"
+        if (Test-Path -LiteralPath $target) { continue }
+        $source = Join-Path $dir.FullName 'Discord.exe'
+        if (Test-Path -LiteralPath "$source.cordplus-original" -PathType Leaf) {
+            $source += '.cordplus-original'
+        }
+        if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+        $temp = Join-Path $work.FullName "$([guid]::NewGuid()).exe"
+        try {
+            [IO.File]::Copy($source, $temp)
+            $profile = $Profiles | Where-Object { $_.build -eq $id }
+            if ($profile) {
+                if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $profile.original) {
+                    Write-Warning "Skipping Phoenix $id - unexpected original hash."
+                    continue
+                }
+            } else {
+                $signature = Get-AuthenticodeSignature -LiteralPath $temp
+                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN="?Discord Inc\.') {
+                    Write-Warning "Skipping unverified Phoenix $id."
+                    continue
+                }
+                Write-Warning "Phoenix $id has no active profile. Saving for future builds."
+            }
+            [IO.File]::Move($temp, $target)
+            Write-Host "Saved $target"
+        } finally {
+            if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+        }
+    }
+}
+
 function Get-PluginCompilerFlags {
     @('/nologo', '/c', '/utf-8', '/std:c++17', '/W4', '/WX', '/O2', '/Oi', '/GR-', '/Zl')
 }
@@ -22,9 +61,7 @@ function Invoke-PluginCompiler([hashtable]$Tools, [switch]$Fixture) {
 function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
     if (!$Path) {
         $Path = ".work\phoenix-2.0.$Build.original"
-        if (!(Test-Path -LiteralPath $Path)) {
-            $Path = "$env:LOCALAPPDATA\Discord\phoenix-2.0.$Build\Discord.exe"
-        }
+        if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return }
     }
     if (Test-Path -LiteralPath "$Path.cordplus-original") { $Path += '.cordplus-original' }
     return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path

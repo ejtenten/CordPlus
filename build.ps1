@@ -27,6 +27,7 @@ try {
     & $tools.Python tools\profiles.py
     if ($LASTEXITCODE) { throw 'Invalid Phoenix profile catalog or release history.' }
     $profiles = Get-Content -Raw build\profiles.json | ConvertFrom-Json
+    Save-PhoenixReferences $profiles
     # Keep the existing named overrides. Future builds use -References @{'123456' = '...'}.
     $paths = @{
         '101321' = $Phoenix
@@ -41,16 +42,43 @@ try {
     $inputs = @(foreach ($profile in $profiles) {
         $id = $profile.build
         $paths[$id] = Get-CurrentReference $paths[$id] $id
-        $paths[$id]
+        if ($paths[$id]) { $paths[$id] }
     })
+    if (!$inputs.Count) {
+        throw 'No supported Phoenix originals found. Run python tools/profiles.py --list and supply a matching file in .work.'
+    }
+    $partial = $inputs.Count -lt @($profiles).Count
+    $hasSigningKey = Test-Path -LiteralPath "$env:LOCALAPPDATA\CordPlusBuild\release-key.dpapi" -PathType Leaf
+    $localBuild = $partial -or !$hasSigningKey
+    if ($Test -and $localBuild) { throw 'Release tests require all active Phoenix originals and a signing key.' }
+    if ($partial) {
+        $profiles = @($profiles | Where-Object { $paths[$_.build] })
+        $selection = '--only=' + ($profiles.build -join ',')
+        & $tools.Python tools\profiles.py $selection
+        if ($LASTEXITCODE) { throw 'Invalid local Phoenix selection.' }
+        $inputs = @($selection) + $inputs
+    }
     $release = New-ReleaseInfo -Root $PSScriptRoot
+    if ($localBuild) {
+        Write-Host "Local build for Phoenix $($profiles.build -join ', ')"
+        $release.Installer = [IO.Path]::ChangeExtension($release.Installer, 'local.exe')
+        $release.Staged = [IO.Path]::ChangeExtension($release.Staged, 'local.exe')
+    }
     $options = Get-CompilationOptions -Compiler $tools.Compiler
     Invoke-NativeBuild -Tools $tools -References $inputs
     & .\tools\icon.ps1
     $iconHash = (Get-FileHash -LiteralPath 'build\CordPlus.ico').Hash
     Invoke-ManagedBuild -Compiler $tools.Compiler -Options $options -Staged $release.Staged
-    & .\tools\sign.ps1 -Installer $release.Staged
-    Confirm-Release -Staged $release.Staged
+    if ($hasSigningKey) {
+        & .\tools\sign.ps1 -Installer $release.Staged
+        Confirm-Release -Staged $release.Staged
+    }
+    if ($localBuild) {
+        Publish-Installer -Release $release -IconHash $iconHash
+        if ($hasSigningKey) { Write-Host "Signed and verified local installer: $($release.Installer)" }
+        else { Write-Host "Unsigned local installer: $($release.Installer)" }
+        return
+    }
 
     if ($Test) {
         Invoke-BuildTests -Tools $tools -Options $options -Staged $release.Staged -Profiles $profiles -Paths $paths
