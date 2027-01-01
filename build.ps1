@@ -27,6 +27,7 @@ try {
     & $tools.Python tools\profiles.py
     if ($LASTEXITCODE) { throw 'Invalid Phoenix profile catalog or release history.' }
     $profiles = Get-Content -Raw build\profiles.json | ConvertFrom-Json
+    Save-PhoenixReferences $profiles
     # Keep the existing named overrides. Future builds use -References @{'123456' = '...'}.
     $paths = @{
         '101321' = $Phoenix
@@ -41,14 +42,33 @@ try {
     $inputs = @(foreach ($profile in $profiles) {
         $id = $profile.build
         $paths[$id] = Get-CurrentReference $paths[$id] $id
-        $paths[$id]
+        if ($paths[$id]) { $paths[$id] }
+        else { Write-Warning "Missing Phoenix 2.0.$id original in .work." }
     })
+    if (!$inputs.Count) {
+        throw 'No supported Phoenix originals found. Run python tools/profiles.py --list and supply a matching file in .work.'
+    }
+    $partial = $inputs.Count -lt @($profiles).Count
+    if ($partial) {
+        if ($Test) { throw 'The full regression suite requires all active Phoenix originals.' }
+        $profiles = @($profiles | Where-Object { $paths[$_.build] })
+        $selection = '--only=' + ($profiles.build -join ',')
+        & $tools.Python tools\profiles.py $selection
+        if ($LASTEXITCODE) { throw 'Invalid local Phoenix selection.' }
+        $inputs = @($selection) + $inputs
+        Write-Warning "Local build for Phoenix $($profiles.build -join ', ') only."
+    }
     $release = New-ReleaseInfo -Root $PSScriptRoot
+    if ($partial) { $release.Staged = Join-Path $PSScriptRoot 'build\CordPlus-local.exe' }
     $options = Get-CompilationOptions -Compiler $tools.Compiler
     Invoke-NativeBuild -Tools $tools -References $inputs
     & .\tools\icon.ps1
     $iconHash = (Get-FileHash -LiteralPath 'build\CordPlus.ico').Hash
     Invoke-ManagedBuild -Compiler $tools.Compiler -Options $options -Staged $release.Staged
+    if ($partial) {
+        Write-Host "Unsigned local installer: $($release.Staged)"
+        return
+    }
     & .\tools\sign.ps1 -Installer $release.Staged
     Confirm-Release -Staged $release.Staged
 

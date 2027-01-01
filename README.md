@@ -40,14 +40,15 @@ The installer checks compatibility, backs up `Discord.exe`, and installs a modif
 
 - **System** - Windows x64, .NET Framework 4.8, PowerShell, and Python 3.11+.
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
-- **Inputs** - Run `python tools/profiles.py --list` to see the required builds (up to five). Copy each original `Discord.exe` to `.work/phoenix-2.0.<build>.original`.
+- **Inputs** - Each run creates `.work/` if needed and saves missing originals from the local Discord installation, preferring the CordPlus backup. Run `python tools/profiles.py --list` to see supported builds. You can also supply `.work/phoenix-2.0.<build>.original` manually.
 
 <details>
-<summary>First build - create your own signing key</summary>
+<summary>Full build - create your own signing key</summary>
 
 Use a separate checkout and a Windows account without an existing CordPlus signing key. Run these commands once in PowerShell.
 
 ```powershell
+New-Item -ItemType Directory -Force .work | Out-Null
 Move-Item .\src\ReleaseKey.txt .\.work\ReleaseKey.official.txt
 .\tools\sign.ps1 -Initialize
 ```
@@ -62,7 +63,7 @@ From the project root, run the build in PowerShell.
 .\build.ps1
 ```
 
-The build creates `CordPlus-0_7_3.exe` next to the script and leaves your Discord installation untouched.
+With some supported originals missing, the build creates an unsigned `build\CordPlus-local.exe` for the available profiles only. With all originals present, it requires a signing key and creates `CordPlus-0_7_3.exe` next to the script. Neither mode changes your Discord installation.
 
 ## Custom plugins
 

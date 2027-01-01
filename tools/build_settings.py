@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from installer_source import render_settings
-from profiles import PROFILES, build_number, select_profiles
+from profiles import PROFILES, build_number, selected_profiles
 from native import link
 from profiles import current, latest, legacy, stable
 from phoenix_profile import (
@@ -168,8 +168,9 @@ if __name__ == "__main__":
         from catalog import generate as generate_catalog
         generate_catalog(ROOT / "plugins", BUILD / "101652" / "catalog.inc", current.PLUGINS)
         sys.exit(0)
-    active, _ = select_profiles(PROFILES)
     inputs = sys.argv[1:]
+    option = inputs.pop(0) if inputs and inputs[0].startswith("--only=") else None
+    active, _ = selected_profiles(option)
     if len(inputs) != len(active):
         raise SystemExit("Pass one original per active Phoenix profile in ascending build order")
     modules = {build_number(module): module for module, _ in PROFILES}
