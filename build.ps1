@@ -4,7 +4,8 @@ param(
     [string]$Phoenix101989,
     [string]$Phoenix102170,
     [switch]$Test,
-    [hashtable]$References = @{}
+    [hashtable]$References = @{},
+    [switch]$Compact
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\tools\build\Configuration.ps1"
@@ -18,10 +19,26 @@ if ($Test) {
     . $suite
 }
 
+# The launcher captures the compiler streams in build.log. Keep its summary visible.
+function Show-BuildStep([int]$Number, [string]$Label) {
+    if (!$Compact) { return }
+    $Host.UI.Write([ConsoleColor]::Cyan, $Host.UI.RawUI.BackgroundColor, "  [$Number/4]  ")
+    $Host.UI.WriteLine($Label)
+}
+
+function Show-BuildResult([string]$Installer) {
+    if (!$Compact) { return }
+    $Host.UI.WriteLine('')
+    $Host.UI.WriteLine([ConsoleColor]::Green, $Host.UI.RawUI.BackgroundColor,
+        "  READY  $([IO.Path]::GetFileName($Installer))")
+    $Host.UI.WriteLine("  Saved in $PSScriptRoot")
+}
+
 $previousBytecode = $env:PYTHONDONTWRITEBYTECODE
 Push-Location $PSScriptRoot
 try {
     $env:PYTHONDONTWRITEBYTECODE = '1'
+    Show-BuildStep 1 'Checking tools and Phoenix files'
     $tools = Get-BuildTools
     New-Item -ItemType Directory -Force build | Out-Null
     & $tools.Python tools\profiles.py
@@ -62,7 +79,9 @@ try {
     if ($localBuild) {
         Write-Host "Building for Phoenix $($profiles.build -join ', ')"
     }
+    Show-BuildStep 2 "Building plugins for Phoenix $($profiles.build -join ', ')"
     Invoke-NativeBuild -Tools $tools -References $inputs
+    Show-BuildStep 3 'Compiling the installer'
     & .\tools\icon.ps1
     $iconHash = (Get-FileHash -LiteralPath 'build\CordPlus.ico').Hash
     $localSigner = $null
@@ -82,18 +101,19 @@ try {
     } finally {
         if ($localSigner) { $localSigner.Dispose() }
     }
+    Show-BuildStep 4 'Verifying the installer'
     Confirm-Release -Staged $release.Staged
     if ($localBuild) {
         Publish-Installer -Release $release -IconHash $iconHash
         if ($hasSigningKey) { Write-Host "Signed and verified installer: $($release.Installer)" }
         else { Write-Host "Installer verified with a temporary build key: $($release.Installer)" }
-        return
+    } else {
+        if ($Test) {
+            Invoke-BuildTests -Tools $tools -Options $options -Staged $release.Staged -Profiles $profiles -Paths $paths
+        }
+        Publish-Release -Release $release -Profiles $profiles -IconHash $iconHash
     }
-
-    if ($Test) {
-        Invoke-BuildTests -Tools $tools -Options $options -Staged $release.Staged -Profiles $profiles -Paths $paths
-    }
-    Publish-Release -Release $release -Profiles $profiles -IconHash $iconHash
+    Show-BuildResult $release.Installer
 }
 finally {
     $env:PYTHONDONTWRITEBYTECODE = $previousBytecode
