@@ -147,12 +147,15 @@ static void badgeArt(Div* face, bool profile) {
 __declspec(noinline) static void badgeTooltip(Div* button, Option location, bool toRight) {
     const bool profile = location == Option::profiles;
     const unsigned ink = location == Option::chat ? 0x29292eff : 0x18181cff;
-    float mid = (profile ? profileBadgeSize : rowBadgeSize) / 2;
+    const float mid = (profile ? profileBadgeSize : rowBadgeSize) / 2;
+    // Phoenix clips the name line to 20 logical pixels. A profile-sized
+    // bubble loses most of its rounded corners inside that clip.
+    const float height = profile ? 30.f : 20.f;
     shape(button, ink, toRight ? profileBadgeSize + 4 : -9, mid - 1, 5, 2, 1);
     shape(button, ink, toRight ? profileBadgeSize + 6 : -10, mid - 3, 4, 6, 1);
     shape(button, ink, toRight ? profileBadgeSize + 8 : -12, mid - 5, 4, 10, 1);
     Div bubble, labeled, painted;
-    place(&bubble, toRight ? profileBadgeSize + 9 : -137, mid - 15, 128, 30);
+    place(&bubble, toRight ? profileBadgeSize + 9 : -137, mid - height / 2, 128, height);
     auto style = DivStyle(&bubble);
     style[Style::AlignItems] = style[Style::JustifyContent] = Style::Center;
     roundCorners(style, 8);
@@ -177,7 +180,6 @@ constexpr float badgeInsetX = 10, badgeInsetY = 8;
 // or a dialog containing the banner (explicit bounds in logical pixels).
 __declspec(noinline) static void badgeButton(Div* out, Option location, const BannerBounds* banner = nullptr) {
     const bool profile = location == Option::profiles;
-    const bool tooltip = location != Option::dmList;
     Div base, blocker, target;
     float size = profile ? profileBadgeSize : rowBadgeSize;
     stack(&base, false, 0);
@@ -199,18 +201,16 @@ __declspec(noinline) static void badgeButton(Div* out, Option location, const Ba
             length(style, Style::Bottom, badgeInsetY);
         }
     }
-    if (tooltip) style[Style::OverflowX] = 1; // Clip
+    style[Style::OverflowX] = 1; // Clip
     badgeArt(&base, profile);
-    if (tooltip) badgeTooltip(&base, location, profile && !banner);
+    badgeTooltip(&base, location, profile && !banner);
     Occlude(&blocker, &base);
     static constexpr char key[] = "cordplus-user-badge";
-    DivId(tooltip ? &target : out, &blocker, key, sizeof(key) - 1);
-    if (tooltip) {
-        StyleRefinement hover;
-        MakeStyle(&hover);
-        hover.data[Style::OverflowX] = 0; // Visible
-        DivHover(out, &target, &hover);
-    }
+    DivId(&target, &blocker, key, sizeof(key) - 1);
+    StyleRefinement hover;
+    MakeStyle(&hover);
+    hover.data[Style::OverflowX] = 0; // Visible
+    DivHover(out, &target, &hover);
     badgeClick(out, badgeLink);
 }
 
