@@ -7,7 +7,7 @@ static bool setImageBackground(bool enabled) {
         auto kernel = Module(L"kernel32.dll");
         auto pid = api<unsigned (*)()>(kernel, "GetCurrentProcessId");
         if (!pid) return false;
-        wchar_t name[48] = L"Local\\CordPlus.Wallpaper.";
+        wchar_t name[48] = L"Local\\CordPlus.Wallpaper2.";
         Wallpaper.frame = static_cast<BackgroundFrame*>(
             sharedView(kernel, pid(), name, sizeof(BackgroundFrame)));
         if (!Wallpaper.frame) return false;
@@ -26,13 +26,13 @@ extern "C" Word BackgroundScene(BackgroundRenderer* renderer, const BackgroundSc
     if (view && renderer->window) {
         auto& preview = view->preview;
         // Keep a recent workspace if settings later cover the whole scene.
-        // Track divider moves immediately while editing, even if disabled.
-        bool editing = preview.target == renderer->window;
-        if (editing) checkEditorFrame(*scene, preview, view->editor);
-        if (editing || (view->background && Wallpaper.frame && Wallpaper.frame->window == renderer->window &&
+        // The helper tracks dividers during editing and for saved panel anchors.
+        bool tracking = preview.target == renderer->window;
+        if (tracking && view->editor != preview.closed) checkEditorFrame(*scene, preview, view->editor);
+        if (tracking || (view->background && Wallpaper.frame && Wallpaper.frame->window == renderer->window &&
                         Badges.tick && Badges.tick() >= Wallpaper.nextMeasurement)) {
             renderer->size.measure(*scene, renderer->window, preview);
-            if (!editing) Wallpaper.nextMeasurement = Badges.tick() + 500;
+            if (!tracking) Wallpaper.nextMeasurement = Badges.tick() + 500;
         }
     }
     return renderWallpaper(renderer, scene, transparent, view && view->background);

@@ -11,11 +11,11 @@ internal sealed class DiscordPreview : FrameworkElement
     readonly Action changed;
     internal ClientLayout Client;
     internal Picture Selected { get; private set; }
-    internal bool VerticalGuide { get; private set; }
-    internal bool HorizontalGuide { get; private set; }
+    internal double? VerticalGuide { get; private set; }
+    internal double? HorizontalGuide { get; private set; }
     Point origin;
     Rect initial;
-    bool resizing, selectedFromStrip;
+    bool resizing, selectedFromStrip, naturalAtPress;
 
     static SolidColorBrush Ink(string hex)
     {
@@ -84,7 +84,7 @@ internal sealed class DiscordPreview : FrameworkElement
     bool Hit(Picture item, Point p, bool resize)
     {
         if (item == null || Selected == null) return false;
-        Rect rect = item.Bounds(RenderSize);
+        Rect rect = item.Bounds(RenderSize, Client);
         Point center = Handle(rect, resize);
         if (Under(center) != item) return false;
         Vector delta = center - p;
@@ -95,11 +95,17 @@ internal sealed class DiscordPreview : FrameworkElement
     {
         // A thumbnail can select a completely covered layer. Keep its
         // handles and drag area reachable without changing paint order.
-        if (selectedFromStrip && Selected != null && Selected.Bounds(RenderSize).Contains(point))
+        if (selectedFromStrip && Selected != null && Contains(Selected, point))
             return Selected;
         for (int i = draft.Pictures.Count - 1; i >= 0; --i)
-            if (draft.Pictures[i].Bounds(RenderSize).Contains(point)) return draft.Pictures[i];
+            if (Contains(draft.Pictures[i], point)) return draft.Pictures[i];
         return null;
+    }
+
+    bool Contains(Picture picture, Point point)
+    {
+        Rect rect = picture.Bounds(RenderSize, Client);
+        return rect.Width > 0 && rect.Height > 0 && rect.Contains(point);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -118,15 +124,22 @@ internal sealed class DiscordPreview : FrameworkElement
         resizing = Hit(item, origin, true);
         if (item != Selected) Select(item);
         if (Selected == null) return;
-        initial = Selected.Bounds(RenderSize);
+        initial = Selected.Bounds(RenderSize, Client);
+        naturalAtPress = Selected.WidthFraction == 0;
         CaptureMouse();
     }
 
     internal void Drag(Rect start, Vector delta, bool resize, bool keepAspect = false)
     {
-        bool vertical = false, horizontal = false;
-        if (resize) Selected.Resize(RenderSize, start, delta, keepAspect);
-        else Selected.Move(RenderSize, start, delta, out vertical, out horizontal);
+        double? vertical, horizontal;
+        if (resize) Selected.Resize(RenderSize, Client, start, delta, keepAspect, out vertical, out horizontal);
+        else
+        {
+            // Passing through a divider must not permanently stretch a
+            // natural-aspect layer when the pointer leaves the snap zone.
+            if (naturalAtPress) Selected.WidthFraction = Selected.HeightFraction = 0;
+            Selected.Move(RenderSize, Client, start, delta, out vertical, out horizontal);
+        }
         VerticalGuide = vertical;
         HorizontalGuide = horizontal;
         InvalidateVisual();
@@ -175,13 +188,14 @@ internal sealed class DiscordPreview : FrameworkElement
 
     internal void ClearGuides()
     {
-        VerticalGuide = HorizontalGuide = false;
+        VerticalGuide = HorizontalGuide = null;
         InvalidateVisual();
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
+        naturalAtPress = false;
         ClearGuides();
     }
 
@@ -218,7 +232,7 @@ internal sealed class DiscordPreview : FrameworkElement
         Box(dc, Chat, left, top, w - left, h - top);
         Box(dc, Side, right, header, members, h - header);
         dc.Pop();
-        draft.Draw(dc, RenderSize);
+        draft.Draw(dc, RenderSize, Client);
         dc.PushTransform(new ScaleTransform(ActualWidth / w, ActualHeight / h));
         var pen = new Pen(Strong, 1.4);
         Box(dc, Divider, servers, top, 1, h - top);
@@ -296,13 +310,15 @@ internal sealed class DiscordPreview : FrameworkElement
         if (w < 1 || h < 1) return;
         Mockup(dc);
         if (Selected == null) return;
-        Rect bounds = Selected.Bounds(RenderSize);
-        dc.DrawRectangle(null, new Pen(Selection, 2), bounds);
-        if (VerticalGuide) Box(dc, Guide, w / 2 - .8, 0, 1.6, h);
-        if (HorizontalGuide) Box(dc, Guide, 0, h / 2 - .8, w, 1.6);
+        Rect bounds = Selected.Bounds(RenderSize, Client);
+        if (bounds.Width > 0 && bounds.Height > 0)
+            dc.DrawRectangle(null, new Pen(Selection, 2), bounds);
+        if (VerticalGuide.HasValue) Box(dc, Guide, VerticalGuide.Value - .8, 0, 1.6, h);
+        if (HorizontalGuide.HasValue) Box(dc, Guide, 0, HorizontalGuide.Value - .8, w, 1.6);
         foreach (var picture in draft.Pictures)
         {
-            Rect rect = picture.Bounds(RenderSize);
+            Rect rect = picture.Bounds(RenderSize, Client);
+            if (rect.Width <= 0 || rect.Height <= 0) continue;
             Point remove = Handle(rect, false), grip = Handle(rect, true);
             if (Under(remove) == picture)
             {
