@@ -189,6 +189,15 @@ internal sealed partial class PhoenixLayout
     {
         foreach (var p in points)
         {
+            if (p.Name == "ChannelMember")
+            {
+                // Both name branches must belong to the same verified
+                // view_rows frame that saves UserId at rbp + 0x758.
+                const int original = 0x124a7bd9;
+                int frame;
+                if (!locations.TryGetValue(original, out frame) || p.Found - frame != p.Rva - original)
+                    return false;
+            }
             if (p.UsedBody && p.Name == "AlternateFrame")
             {
                 // A movable displacement in the body digest is valid only

@@ -168,8 +168,8 @@ internal sealed partial class PhoenixLayout
 
     bool Icons(Stream file, int start)
     {
-        int[] indexes = {0,544,413,321,318,382,554,653,646,533,648};
-        string[] names = {"A","Screen","MobilePhone","GlobeEarth","GameController","Link","Settings",
+        int[] indexes = {0,544,413,321,318,582,382,554,653,646,533,648};
+        string[] names = {"A","Screen","MobilePhone","GlobeEarth","GameController","Sparkles","Link","Settings",
                           "TwitterNeutral","Transcript","RemoveReaction","Trash"};
         for (int i = 0; i < indexes.Length; i++)
         {

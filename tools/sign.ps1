@@ -1,7 +1,9 @@
 param(
     [switch]$Initialize,
     [string]$Installer,
-    [string]$KeyDirectory = (Join-Path $env:LOCALAPPDATA 'CordPlusBuild')
+    [string]$KeyDirectory = (Join-Path $env:LOCALAPPDATA 'CordPlusBuild'),
+    [Security.Cryptography.RSACng]$LocalSigner,
+    [switch]$LocalBuild
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
@@ -31,6 +33,22 @@ if ($Initialize) {
     return
 }
 
+function Write-PackageSignature([string]$Path, [Security.Cryptography.RSACng]$Signer) {
+    # One distributable file. The last 384 bytes sign every preceding byte.
+    $stream = [IO.File]::Open($Path, 'Open', 'ReadWrite', 'None')
+    try {
+        $signature = $Signer.SignData($stream, [Security.Cryptography.HashAlgorithmName]::SHA256,
+            [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        if ($signature.Length -ne 384) { throw 'Expected RSA-3072.' }
+        $stream.Write($signature, 0, $signature.Length)
+    } finally { $stream.Dispose() }
+}
+
+if ($LocalSigner) {
+    if (!$LocalBuild) { throw 'A temporary key is only valid for local builds.' }
+    Write-PackageSignature -Path $Installer -Signer $LocalSigner
+    return
+}
 if (!$Installer -or !(Test-Path -LiteralPath $private)) {
     throw "Signing requires the original Windows user and key at $private."
 }
@@ -41,14 +59,7 @@ try {
     if ([Convert]::ToBase64String($key.Export($publicFormat)) -cne [IO.File]::ReadAllText($public).Trim()) {
         throw 'The signing key does not match the CordPlus public key.'
     }
-    # One distributable file. The last 384 bytes sign every preceding byte.
-    $stream = [IO.File]::Open($Installer, 'Open', 'ReadWrite', 'None')
-    try {
-        $signature = $rsa.SignData($stream, [Security.Cryptography.HashAlgorithmName]::SHA256,
-            [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-        if ($signature.Length -ne 384) { throw 'Expected RSA-3072.' }
-        $stream.Write($signature, 0, $signature.Length)
-    } finally { $stream.Dispose() }
+    Write-PackageSignature -Path $Installer -Signer $rsa
 } finally {
     [Array]::Clear($blob, 0, $blob.Length)
     if ($rsa) { $rsa.Dispose() }

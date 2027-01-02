@@ -3,9 +3,85 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.RegularExpressions;
 
 internal sealed partial class Phoenix
 {
+    // Read the helper name embedded by CP_VERSION in the active client.
+    // Other Phoenix folders and leftover helpers may have different versions.
+    // This metadata is only for the button, never for image verification.
+    Version ReadCordPlusVersion()
+    {
+        using (var file = File.OpenRead(Client))
+        using (var reader = new BinaryReader(file))
+        {
+            if (file.Length < 0x328) return null;
+            file.Position = 0x310;
+            if (Encoding.ASCII.GetString(reader.ReadBytes(8)) != ".cplus\0\0") return null;
+            file.Position = 0x320;
+            int size = reader.ReadInt32();
+            long start = reader.ReadUInt32();
+            if (size <= 0 || size > 1024 * 1024 || start < 0x400 || start + size > file.Length)
+                return null;
+            file.Position = start;
+            byte[] data = reader.ReadBytes(size);
+            var labels = Regex.Matches(Encoding.Unicode.GetString(data), @"\\CordPlus\\Update-([0-9.]{3,23})\.exe\0");
+            // Older clients may only have the version shown in the settings footer.
+            if (labels.Count == 0)
+                labels = Regex.Matches(Encoding.ASCII.GetString(data), @"CordPlus ([0-9.]{3,23})\0");
+            Version found = null;
+            foreach (Match match in labels)
+            {
+                Version v;
+                if (!Version.TryParse(match.Groups[1].Value, out v) || v.Major > 65535 ||
+                    v.Minor > 65535 || v.Build > 65535 || v.Revision > 65535) return null;
+                v = new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+                if (found != null && found != v) return null;
+                found = v;
+            }
+            return found;
+        }
+    }
+
+    // Identify a previous CordPlus layout for manual replacement only.
+    // The existing executable is never a source of code for the new image.
+    bool MatchesCordPlusBackup()
+    {
+        using (var client = new BinaryReader(File.OpenRead(Client)))
+        using (var backup = new BinaryReader(File.OpenRead(Original)))
+        {
+            byte[] image = client.ReadBytes(0x400), stock = backup.ReadBytes(0x400);
+            if (image.Length != 0x400 || stock.Length != 0x400) return false;
+            int sections = BitConverter.ToUInt16(image, 0x7e);
+            int end = BitConverter.ToInt32(stock, 0x120);
+            if ((sections != 12 && sections != 13) || end < 0x400 ||
+                System.Text.Encoding.ASCII.GetString(image, 0x310, 8) != ".cplus\0\0" ||
+                System.Text.Encoding.ASCII.GetString(image, 0x338, 8) != ".cpview\0" ||
+                BitConverter.ToInt32(image, 0x31c) != BitConverter.ToInt32(stock, 0xc8) ||
+                BitConverter.ToInt32(image, 0x324) != end) return false;
+            long size = BitConverter.ToUInt32(image, 0x320);
+            if (sections == 13)
+            {
+                if (System.Text.Encoding.ASCII.GetString(image, 0x360, 8) != ".cpmeta\0" ||
+                    BitConverter.ToUInt32(image, 0x374) != end + size) return false;
+                size += BitConverter.ToUInt32(image, 0x370);
+            }
+            if (size == 0 || end + size != client.BaseStream.Length) return false;
+
+            // Compare all original section descriptors and the build identity.
+            // Only the fields changed by the CordPlus writers can differ.
+            for (int i = 0; i < 0x310; ++i)
+            {
+                if ((i >= 0x7e && i < 0x80) || (i >= 0x94 && i < 0xa0) ||
+                    (i >= 0xc8 && i < 0xcc) || (i >= 0xd0 && i < 0xd4) ||
+                    (i >= 0x120 && i < 0x128)) continue;
+                if (image[i] != stock[i]) return false;
+            }
+            return true;
+        }
+    }
+
     // Unknown files never qualify on version strings or on isolated matches.
     // Derive the installed digest on a disposable copy, then use the usual
     // staged install / rollback path with that digest pinned.

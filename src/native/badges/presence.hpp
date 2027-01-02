@@ -188,7 +188,7 @@ static bool matchesBadge(volatile BadgeView* v, Word id, Word slot, Word count, 
     return false;
 }
 
-static bool showBadge(Word id) {
+__declspec(noinline) static bool showBadge(Word id) {
     auto v = Badges.view;
     if (!v || !Badges.share || !Badges.show || !Badges.owner || !Badges.hash || id == Badges.owner ||
         !visiblePresence(id))

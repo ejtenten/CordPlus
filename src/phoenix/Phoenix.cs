@@ -66,6 +66,12 @@ internal sealed partial class Phoenix
     static readonly PhoenixProfile[] Bundled = PhoenixCatalog.Active;
     readonly PhoenixProfile[] profiles;
     PhoenixProfile verified;
+    // Pinned only by the interactive installer. Never add an unlisted build
+    // to the profiles used by the background updater or the uninstaller.
+    string reinstallSource;
+    internal bool PendingReinstall { get { return reinstallSource != null; } }
+    internal Version SetupVersion { get; private set; }
+    string setupSource;
     bool installed;
     internal PhoenixProfile Profile { get { return verified ?? profiles[0]; } }
     // The launcher can move an identical client to a new version folder.
@@ -231,9 +237,46 @@ internal sealed partial class Phoenix
         }
     }
 
+    internal string InspectForSetup()
+    {
+        string current = InspectSetupImage();
+        SetupVersion = current == Profile.Original ? null : ReadCordPlusVersion();
+        setupSource = current;
+        return current;
+    }
+
+    string InspectSetupImage()
+    {
+        try { return Inspect(); }
+        catch (UnsupportedPhoenixException ex)
+        {
+            if (verified != null || ex.ImageHash == null || !File.Exists(Original) ||
+                Array.Exists(PhoenixCatalog.Retired, p => p.Recognizes(ex.ImageHash))) throw;
+            Regular(Original);
+            if (!MatchesCordPlusBackup()) throw;
+
+            // Select the writer exclusively from the clean backup. For a
+            // relocated build this still requires the signed Discord image
+            // and the full compatibility scan.
+            string original = Hash(Original);
+            var profile = Array.Find(profiles, p => p.Original == original);
+            if (profile == null && profiles == Bundled) profile = ResolveProfile(original);
+            if (profile == null || profile.WriteUI == null || profile.Original != original) throw;
+            verified = profile;
+            reinstallSource = ex.ImageHash;
+            return Inspect();
+        }
+    }
+
     string VerifyImage(string current, bool removing = false)
     {
         var profile = Array.Find(profiles, p => p.Recognizes(current));
+        if (PendingReinstall)
+        {
+            if (removing || current != reinstallSource)
+                throw new IOException("Discord changed during setup. Reopen the installer.");
+            profile = verified;
+        }
         if (profile == null && verified != null && verified.Recognizes(current)) profile = verified;
         if (profile == null && profiles == Bundled)
         {
@@ -279,10 +322,27 @@ internal sealed partial class Phoenix
         ApplyVerified(before, install, close, reinstall);
     }
 
+    string CheckSetupSource()
+    {
+        string before = Inspect();
+        if (before != setupSource)
+            throw new IOException("CordPlus changed since setup opened. Reopen the installer and try again.");
+        return before;
+    }
+
+    // The label describes the version change. Only the inspected file
+    // determines whether we must force replacement or use the repair path.
+    internal void InstallForSetup(Action close)
+    {
+        string before = CheckSetupSource();
+        ApplyVerified(before, true, close, PendingReinstall || before == Profile.CordPlus);
+    }
+
     void ApplyVerified(string before, bool install, Action close, bool reinstall, Action beforeReplace = null)
     {
         var profile = Profile;
-        if (reinstall && (!install || before != profile.CordPlus))
+        if ((PendingReinstall && !reinstall) ||
+            (reinstall && (!install || before != (reinstallSource ?? profile.CordPlus))))
             throw new IOException("CordPlus changed since setup opened. Reopen the installer and try again.");
         if (!reinstall && before == (install ? profile.CordPlus : profile.Original))
             return;
@@ -317,6 +377,7 @@ internal sealed partial class Phoenix
                 // ReplaceFile keeps a byte-exact backup in the same directory.
                 File.Replace(stage, Client, File.Exists(Original) ? null : Original);
                 created = false;
+                reinstallSource = null;
             }
             else
                 File.Replace(Original, Client, null);

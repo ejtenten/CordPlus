@@ -69,6 +69,25 @@ __declspec(noinline) static void pluginDialog(Any* out, Context* ctx) {
     ModalAny(out, &dialog, &SettingsLocation);
 }
 
+// Sibling hitboxes keep clicks inside the modal from bubbling to the backdrop.
+__declspec(noinline) static void dialogLayers(Div* scrim, Context* ctx, Any* modal, bool removing) {
+    Div base, identified, panel, shield;
+    stack(&base, false, 0);
+    auto style = DivStyle(&base);
+    style[Style::Position] = Style::Absolute;
+    for (unsigned i = 0; i < 4; ++i)
+        length(style, Style::Top + i * 8, 0);
+    static constexpr char id[] = "cordplus-dismiss-backdrop";
+    DivId(&identified, &base, id, sizeof(id) - 1);
+    auto click = capture(ctx, removing ? cancelRemoval : dismissOptions);
+    PushClick(Interactivity(&identified) + 0x2e8, click, Prefs.methods);
+    append(scrim, &identified);
+    stack(&panel, true, 0);
+    PushChild(panel.data + 0x40, modal);
+    Occlude(&shield, &panel);
+    append(scrim, &shield);
+}
+
 extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx) {
     // Keep only the entity key across frames. Switching settings instances
     // must discard pending dialogs, including after closing with Esc.
@@ -128,7 +147,7 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
         confirmation(&modal, ctx);
     else
         pluginDialog(&modal, ctx);
-    PushChild(scrim.data + 0x40, &modal);
+    dialogLayers(&scrim, ctx, &modal, removing);
     append(&frame, &scrim);
     IntoAny(&wrapped, &frame);
     return SettingsFrame(out, theme, &wrapped);

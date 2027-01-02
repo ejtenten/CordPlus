@@ -62,7 +62,8 @@ __declspec(noinline) static void badgeSettings(Div* parent, Context* ctx) {
                "Turning this off also hides other people's badges.");
     preference(parent, ctx, showOthers, Badges.share && Badges.show, !Badges.share, "cordplus-show",
                "Show CordPlus badges",
-               "See other CordPlus users in profiles, member lists and one-to-one DMs.");
+               "See badges in profiles, member lists, chats and DMs. "
+               "CordPlus is open source, so badges don't prove usage.");
     if (Badges.failed) {
         Div warning;
         textRow(&warning, "Change not saved",

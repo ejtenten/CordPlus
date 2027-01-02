@@ -80,6 +80,8 @@ function Invoke-NativeBuild([hashtable]$Tools, [string[]]$References) {
     New-Item -ItemType Directory -Force build\101989 | Out-Null
     foreach ($profileId in '101652', '101989') {
         $flags = Get-PluginCompilerFlags
+        # Limit automatic inlining to fit the shared 80 KiB code region.
+        $flags += '/Ob1'
         if ($profileId -eq '101989') { $flags += '/DCP_101989' }
         $flags += $Tools.Includes
         & $Tools.Cpp @flags /Ibuild\101652 /Ibuild /Iplugins "/Fobuild\$profileId\plugins.obj" src\native\phoenix_101652.cpp

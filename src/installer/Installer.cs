@@ -60,7 +60,7 @@ internal sealed partial class Installer : Window
                     if (!IsLoaded) return;
                 }
                 phoenix = phoenix.Refresh();
-                string fingerprint = await Task.Run(() => phoenix.Inspect());
+                string fingerprint = await Task.Run(() => phoenix.InspectForSetup());
                 if (IsLoaded)
                     Ready(fingerprint);
                 return;
@@ -95,10 +95,10 @@ internal sealed partial class Installer : Window
     {
         if (fingerprint == phoenix.Profile.Original)
             operation = Operation.Install;
-        else if (fingerprint == phoenix.Profile.CordPlus)
-            operation = Operation.Reinstall;
-        else
+        else if (phoenix.SetupVersion != null && phoenix.SetupVersion < Phoenix.VersionNumber)
             operation = Operation.Update;
+        else
+            operation = Operation.Reinstall;
         ShowAction("CordPlus",
             operation.ToString(),
             "Save your work first. Discord will restart.",

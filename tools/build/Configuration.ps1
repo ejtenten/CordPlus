@@ -55,7 +55,7 @@ function Get-PhoenixLayoutOptions {
 }
 
 # Keep the lists explicit. Test fixtures never enter the installer by directory glob.
-function Get-CompilationOptions([string]$Compiler) {
+function Get-CompilationOptions([string]$Compiler, [string]$PackageKey = 'src\ReleaseKey.txt') {
     $fx = Split-Path $Compiler
     $core = @(
         '/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+'
@@ -74,7 +74,7 @@ function Get-CompilationOptions([string]$Compiler) {
     $resources = @('/win32manifest:src\app.manifest', '/win32icon:build\CordPlus.ico')
     $updates = @(
         '/resource:build\Uninstall.exe,CordPlus.Remove'
-        '/resource:src\ReleaseKey.txt,CordPlus.ReleaseKey'
+        "/resource:$PackageKey,CordPlus.ReleaseKey"
         '/reference:System.Runtime.Serialization.dll', '/reference:System.Net.Http.dll'
         'src\updates\Updates.cs', 'src\updates\ReleasePackage.cs'
     )
@@ -86,7 +86,7 @@ function Get-CompilationOptions([string]$Compiler) {
         '/resource:src\updates\UpdateNotice.xaml,CordPlus.Notice'
         '/resource:src\background\Editor.xaml,CordPlus.Background'
         'src\background\BackgroundEditor.cs', 'src\background\DiscordPreview.cs'
-        'src\background\ClientLayout.cs'
+        'src\background\ClientLayout.cs', 'src\background\GifPlayback.cs'
         'src\background\Composition.cs', 'src\background\BackgroundSession.cs'
         '/resource:build\Logo.png,CordPlus.Logo', '/resource:assets\Phoenix.jpg,CordPlus.Backdrop'
         'src\installer\Program.cs', 'src\installer\Installer.cs', 'src\installer\Installer.Setup.cs'

@@ -39,9 +39,13 @@ ProfileRow PROC
     mov r8, [r8+22E0h]
     jmp ProfileName
 ProfileRow ENDP
+EXTERN ModalBanner:PROC
+; Use the same banner art layer for popouts and full profiles.
 ProfileBanner PROC
     mov r9, [rbp+0F20h]
     mov r9, [r9+22E0h]
+    cmp byte ptr [rbp+0EF4h], 1
+    je ModalBanner
     jmp BannerWithBadge
 ProfileBanner ENDP
 

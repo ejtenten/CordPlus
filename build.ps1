@@ -60,23 +60,33 @@ try {
     }
     $release = New-ReleaseInfo -Root $PSScriptRoot
     if ($localBuild) {
-        Write-Host "Local build for Phoenix $($profiles.build -join ', ')"
-        $release.Installer = [IO.Path]::ChangeExtension($release.Installer, 'local.exe')
-        $release.Staged = [IO.Path]::ChangeExtension($release.Staged, 'local.exe')
+        Write-Host "Building for Phoenix $($profiles.build -join ', ')"
     }
-    $options = Get-CompilationOptions -Compiler $tools.Compiler
     Invoke-NativeBuild -Tools $tools -References $inputs
     & .\tools\icon.ps1
     $iconHash = (Get-FileHash -LiteralPath 'build\CordPlus.ico').Hash
-    Invoke-ManagedBuild -Compiler $tools.Compiler -Options $options -Staged $release.Staged
-    if ($hasSigningKey) {
-        & .\tools\sign.ps1 -Installer $release.Staged
-        Confirm-Release -Staged $release.Staged
+    $localSigner = $null
+    try {
+        $packageKey = 'src\ReleaseKey.txt'
+        if (!$hasSigningKey) {
+            # InstallChecker verifies the installer before copying it. Bind a
+            # local package to its own one-use key without changing the release key.
+            $localSigner = [Security.Cryptography.RSACng]::new(3072)
+            $packageKey = 'build\LocalPublicKey.txt'
+            $publicBlob = $localSigner.Key.Export([Security.Cryptography.CngKeyBlobFormat]::GenericPublicBlob)
+            Set-Content -LiteralPath $packageKey -Encoding Ascii -Value ([Convert]::ToBase64String($publicBlob))
+        }
+        $options = Get-CompilationOptions -Compiler $tools.Compiler -PackageKey $packageKey
+        Invoke-ManagedBuild -Compiler $tools.Compiler -Options $options -Staged $release.Staged
+        & .\tools\sign.ps1 -Installer $release.Staged -LocalSigner $localSigner -LocalBuild:$localBuild
+    } finally {
+        if ($localSigner) { $localSigner.Dispose() }
     }
+    Confirm-Release -Staged $release.Staged
     if ($localBuild) {
         Publish-Installer -Release $release -IconHash $iconHash
-        if ($hasSigningKey) { Write-Host "Signed and verified local installer: $($release.Installer)" }
-        else { Write-Host "Unsigned local installer: $($release.Installer)" }
+        if ($hasSigningKey) { Write-Host "Signed and verified installer: $($release.Installer)" }
+        else { Write-Host "Installer verified with a temporary build key: $($release.Installer)" }
         return
     }
 

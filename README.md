@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <code>v0.6.5</code> <code>Windows x64</code> <code>C++ / C#</code>
+  <code>v0.6.7</code> <code>Windows x64</code> <code>C++ / C#</code>
 </p>
 
 <p align="center">
@@ -41,14 +41,10 @@ The installer checks compatibility, backs up `Discord.exe`, and installs a modif
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
 - **Inputs** - Install a supported Windows x64 Discord Phoenix version or provide its original executable in `.work/phoenix-2.0.<build>.original`. Run `python tools/profiles.py --list` for supported filenames.
 
-Run `.\build.ps1` from the project root. Each run creates `.work/` if needed and caches missing originals from the local Discord installation. It prefers `Discord.exe.cordplus-original` when present. New Discord versions still require a matching source profile before they can be built.
-
-With at least one supported original, you can build without a private key. If any active original or the signing key is missing, the output is `CordPlus-0_6_5.local.exe` next to `build.ps1` for the available profiles. The build signs and verifies this installer whenever the signing key is present. Without a key, the local installer is unsigned. Local builds leave Discord and `src/releases.txt` unchanged.
+Run `.\build.ps1` from the project root. Each run creates `.work/` if needed and caches missing originals from the local Discord installation.
 
 <details>
 <summary>Optional signed release - create your own signing key</summary>
-
-Use a separate checkout and a Windows account without an existing CordPlus signing key. Run these commands once in PowerShell.
 
 ```powershell
 New-Item -ItemType Directory -Force .work | Out-Null
@@ -60,7 +56,7 @@ Your public key goes in `src/ReleaseKey.txt`. Keep the private key in `%LOCALAPP
 
 </details>
 
-With all active originals and a matching signing key, the same command creates `CordPlus-0_6_5.exe` next to the script and records new installed image hashes in `src/releases.txt`.
+With all active originals and a matching signing key, the same command creates `CordPlus-X_X_X.exe` next to the script and records new installed image hashes in `src/releases.txt`.
 
 ---
 
