@@ -41,7 +41,15 @@ The installer checks compatibility, backs up `Discord.exe`, and installs a modif
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
 - **Inputs** - Install a supported Windows x64 Discord Phoenix version or provide its original executable in `.work/phoenix-2.0.<build>.original`. Run `python tools/profiles.py --list` for supported filenames.
 
-Run `.\build.ps1` from the project root. Each run creates `.work/` if needed and caches missing originals from the local Discord installation.
+Open PowerShell or Command Prompt in the project folder and run
+
+```powershell
+.\build.cmd
+```
+
+If you used **Download ZIP**, Windows may mark the PowerShell scripts as downloaded. Review the listed files and enter `y` only if you trust the source. This unblocks just those scripts in the extracted folder. The launcher respects configured PowerShell policies. If none is configured, it uses `RemoteSigned` for this process only.
+
+The build caches original files from the local Discord installation in `.work/` and writes `CordPlus-X_X_X.exe` to the project folder. For custom options, run `.\build.ps1` directly from PowerShell.
 
 <details>
 <summary>Optional signed release - create your own signing key</summary>
@@ -56,7 +64,7 @@ Your public key goes in `src/ReleaseKey.txt`. Keep the private key in `%LOCALAPP
 
 </details>
 
-With all active originals and a matching signing key, the same command creates `CordPlus-X_X_X.exe` next to the script and records new installed image hashes in `src/releases.txt`.
+With all active originals and a matching signing key, the build also records new installed image hashes in `src/releases.txt`.
 
 ---
 
