@@ -9,6 +9,7 @@ internal sealed class Picture
 {
     internal const int MaxBytes = 5 * 1024 * 1024;
     internal readonly BitmapSource Image;
+    internal readonly GifPlayback Animation;
     internal readonly byte[] Bytes;
     internal double? IndividualOpacity;
     // Fractions of the free space keep left, right and center anchors stable
@@ -16,12 +17,21 @@ internal sealed class Picture
     internal double X = .5, Y = .5, Scale = 1;
     // Free resizing tracks both window dimensions. Zero means natural aspect.
     internal double WidthFraction, HeightFraction;
+    internal enum Edge : byte { None, Left, Right }
+    internal Edge Pinned;
+    const double Snap = 7, DividerSnap = 10;
 
-    internal Picture(byte[] bytes)
+    internal Picture(byte[] bytes, int remainingGifPixels = BackgroundSession.MaxPixels)
     {
         if (bytes.Length == 0 || bytes.Length > MaxBytes)
             throw new InvalidDataException("Each file must be 5 MB or smaller.");
         Bytes = bytes;
+        if (bytes.Length >= 3 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F')
+        {
+            Animation = new GifPlayback(bytes, remainingGifPixels);
+            Image = Animation.Image;
+            return;
+        }
         int w, h;
         using (var stream = new MemoryStream(bytes, false))
         {
@@ -89,37 +99,70 @@ internal sealed class Picture
         return new Size(Image.PixelWidth * f, Image.PixelHeight * f);
     }
 
-    internal Rect Bounds(Size area)
+    internal Rect Bounds(Size area, ClientLayout panels)
     {
         Size size = Fit(area);
         double w = WidthFraction > 0 ? area.Width * WidthFraction : size.Width * Scale;
         double h = HeightFraction > 0 ? area.Height * HeightFraction : size.Height * Scale;
-        return new Rect((area.Width - w) * X, (area.Height - h) * Y, w, h);
+        double x = (area.Width - w) * X, y = (area.Height - h) * Y;
+        // Keep the opposite edge in window coordinates. Never write the live
+        // width back to the draft, even if the divider moves past that edge.
+        if (Pinned != Edge.None)
+        {
+            double divider = panels.ChatDivider(area.Width);
+            if (Pinned == Edge.Left)
+            {
+                w = Math.Max(0, x + w - divider);
+                x = divider;
+            }
+            else w = Math.Max(0, divider - x);
+        }
+        return new Rect(x, y, w, h);
     }
 
-    // Only the center match draws a guide, and only for the current gesture.
-    static double Anchor(double offset, double space, out bool guide)
+    static double Anchor(double offset, double space, double length, out double? guide)
     {
-        guide = false;
+        guide = null;
         if (space <= .001) return .5;
         double middle = Math.Abs(offset - space / 2);
-        if (middle <= 7 && middle < Math.Min(offset, space - offset))
+        if (middle <= Snap && middle < Math.Min(offset, space - offset))
         {
-            guide = true;
+            guide = length / 2;
             return .5;
         }
-        if (offset <= 7) return 0;
-        if (offset >= space - 7) return 1;
+        if (offset <= Snap) return 0;
+        if (offset >= space - Snap) return 1;
         return offset / space;
     }
 
-    internal void Move(Size area, Rect start, Vector delta, out bool vertical, out bool horizontal)
+    internal void Move(Size area, ClientLayout panels, Rect start, Vector delta,
+                       out double? vertical, out double? horizontal)
     {
-        X = Anchor(start.X + delta.X, area.Width - start.Width, out vertical);
-        Y = Anchor(start.Y + delta.Y, area.Height - start.Height, out horizontal);
+        double space = area.Width - start.Width, left = start.X + delta.X;
+        X = Anchor(left, space, area.Width, out vertical);
+        Y = Anchor(start.Y + delta.Y, area.Height - start.Height, area.Height, out horizontal);
+        double divider = panels.ChatDivider(area.Width);
+        double toLeft = Math.Abs(left - divider), toRight = Math.Abs(left + start.Width - divider);
+        double closest = Math.Min(toLeft, toRight);
+        double other = Math.Min(Math.Abs(left - space / 2), Math.Min(Math.Abs(left), Math.Abs(left - space)));
+        double target = toLeft <= toRight ? divider : divider - start.Width;
+        Pinned = Edge.None;
+        if (space > .001 && divider > 0 && target >= -.001 && target <= space + .001 &&
+            closest <= DividerSnap && closest <= other + .001)
+        {
+            X = Math.Max(0, Math.Min(1, target / space));
+            Pinned = toLeft <= toRight ? Edge.Left : Edge.Right;
+            vertical = divider;
+        }
+        if (WidthFraction > 0 || Pinned != Edge.None)
+        {
+            WidthFraction = Math.Min(1, start.Width / area.Width);
+            HeightFraction = Math.Min(1, start.Height / area.Height);
+        }
     }
 
-    internal void Resize(Size area, Rect start, Vector delta, bool keepAspect)
+    internal void Resize(Size area, ClientLayout panels, Rect start, Vector delta, bool keepAspect,
+                         out double? vertical, out double? horizontal)
     {
         double maxW = area.Width - start.X, maxH = area.Height - start.Y;
         double w = start.Width + delta.X, h = start.Height + delta.Y;
@@ -141,9 +184,24 @@ internal sealed class Picture
             // A server rail can be less than 15 DIPs in a scaled-down preview.
             w = Math.Min(maxW, Math.Max(Math.Min(8, start.Width), w));
             h = Math.Min(maxH, Math.Max(Math.Min(8, start.Height), h));
+            Scale = 1;
+        }
+        vertical = horizontal = null;
+        double divider = panels.ChatDivider(area.Width);
+        Pinned = Edge.None;
+        if (divider > 0 && Math.Abs(start.X - divider) < .001)
+            Pinned = Edge.Left;
+        else if (!keepAspect && divider - start.X >= Math.Min(8, start.Width) &&
+                 Math.Abs(start.X + w - divider) <= DividerSnap)
+        {
+            Pinned = Edge.Right;
+            w = divider - start.X;
+        }
+        if (Pinned != Edge.None) vertical = divider;
+        if (!keepAspect || Pinned != Edge.None)
+        {
             WidthFraction = Math.Min(1, w / area.Width);
             HeightFraction = Math.Min(1, h / area.Height);
-            Scale = 1;
         }
         double spaceX = area.Width - w, spaceY = area.Height - h;
         X = spaceX < .001 ? .5 : Math.Min(1, Math.Max(0, start.X / spaceX));
@@ -154,8 +212,11 @@ internal sealed class Picture
 internal sealed class Composition
 {
     internal const int Limit = 10;
+    internal bool Animated { get { return Pictures.Exists(p => p.Animation != null && p.Animation.Animated); } }
     internal const double DefaultOpacity = .30;
     const int SharedFormat = 0x01425043, LayerFormat = 0x02425043, StretchFormat = 0x03425043;
+    const int PanelFormat = 0x04425043;
+    internal bool FollowsPanels { get { return Pictures.Exists(p => p.Pinned != Picture.Edge.None); } }
     internal readonly List<Picture> Pictures = new List<Picture>();
     internal bool SkippedFiles;
     // Keep legacy CPB units. New slider anchors 5, 50 and 100 correspond
@@ -166,6 +227,15 @@ internal sealed class Composition
     internal Composition()
     {
         SyncOpacity = true;
+    }
+
+    internal Picture DecodeLayer(byte[] bytes)
+    {
+        // A 5 MB encoded GIF can still need multiple full canvas buffers.
+        int remaining = 2 * BackgroundSession.MaxPixels;
+        foreach (var picture in Pictures)
+            if (picture.Animation != null) remaining -= picture.Image.PixelWidth * picture.Image.PixelHeight;
+        return new Picture(bytes, remaining);
     }
 
     internal static double SliderPercent(double stored)
@@ -214,14 +284,23 @@ internal sealed class Composition
         return result;
     }
 
-    internal void Draw(DrawingContext dc, Size area)
+    internal bool Advance(long now, ref long next, bool syncImage = true)
+    {
+        bool changed = false;
+        foreach (var picture in Pictures)
+            if (picture.Animation != null) changed |= picture.Animation.Advance(now, ref next, syncImage);
+        return changed;
+    }
+
+    internal void Draw(DrawingContext dc, Size area, ClientLayout panels)
     {
         // Keep the original group opacity for synced layouts, including overlaps.
         if (SyncOpacity) dc.PushOpacity(EffectiveOpacity());
         foreach (var picture in Pictures)
         {
             if (!SyncOpacity) dc.PushOpacity(EffectiveOpacity(picture));
-            dc.DrawImage(picture.Image, picture.Bounds(area));
+            Rect bounds = picture.Bounds(area, panels);
+            if (bounds.Width > 0 && bounds.Height > 0) dc.DrawImage(picture.Image, bounds);
             if (!SyncOpacity) dc.Pop();
         }
         if (SyncOpacity) dc.Pop();
@@ -243,7 +322,8 @@ internal sealed class Composition
         using (var reader = new BinaryReader(stream))
         {
             int format = reader.ReadInt32();
-            if (format != SharedFormat && format != LayerFormat && format != StretchFormat)
+            bool panels = format == PanelFormat, stretch = panels || format == StretchFormat;
+            if (format != SharedFormat && format != LayerFormat && !stretch)
                 throw new InvalidDataException();
             int count = reader.ReadByte();
             if (count > Limit) throw new InvalidDataException();
@@ -254,9 +334,12 @@ internal sealed class Composition
                 double x = Fraction(reader), y = Fraction(reader), scale = Fraction(reader);
                 if (scale == 0) throw new InvalidDataException();
                 double individual = format != SharedFormat ? Fraction(reader) : 0;
-                double width = format == StretchFormat ? Fraction(reader) : 0;
-                double height = format == StretchFormat ? Fraction(reader) : 0;
+                double width = stretch ? Fraction(reader) : 0;
+                double height = stretch ? Fraction(reader) : 0;
                 if ((width == 0) != (height == 0)) throw new InvalidDataException();
+                var pinned = panels ? (Picture.Edge)reader.ReadByte() : Picture.Edge.None;
+                if (pinned > Picture.Edge.Right || (pinned != Picture.Edge.None && width == 0))
+                    throw new InvalidDataException();
                 int length = reader.ReadInt32();
                 // Older layouts may contain larger or unsupported images.
                 // Keep the remaining layers and leave the CPB untouched until Apply.
@@ -269,7 +352,17 @@ internal sealed class Composition
                 }
                 byte[] bytes = Picture.ReadBytes(stream, length);
                 Picture picture;
-                try { picture = new Picture(bytes); }
+                try { picture = result.DecodeLayer(bytes); }
+                catch (InvalidDataException)
+                {
+                    result.SkippedFiles = true;
+                    continue;
+                }
+                catch (FileFormatException)
+                {
+                    result.SkippedFiles = true;
+                    continue;
+                }
                 catch (NotSupportedException)
                 {
                     result.SkippedFiles = true;
@@ -280,6 +373,7 @@ internal sealed class Composition
                 picture.Scale = scale;
                 picture.WidthFraction = width;
                 picture.HeightFraction = height;
+                picture.Pinned = pinned;
                 if (individual > 0) picture.IndividualOpacity = NormalizeOpacity(individual);
                 result.Pictures.Add(picture);
             }
@@ -301,9 +395,10 @@ internal sealed class Composition
             using (var writer = new BinaryWriter(stream))
             {
                 // Use the oldest format that can represent this layout.
-                bool stretch = Pictures.Exists(p => p.WidthFraction > 0);
+                bool panels = FollowsPanels;
+                bool stretch = panels || Pictures.Exists(p => p.WidthFraction > 0);
                 bool layers = stretch || !SyncOpacity || Pictures.Exists(p => p.IndividualOpacity.HasValue);
-                writer.Write(stretch ? StretchFormat : layers ? LayerFormat : SharedFormat);
+                writer.Write(panels ? PanelFormat : stretch ? StretchFormat : layers ? LayerFormat : SharedFormat);
                 writer.Write((byte)Pictures.Count);
                 writer.Write(Opacity);
                 if (layers) writer.Write(SyncOpacity);
@@ -318,6 +413,7 @@ internal sealed class Composition
                         writer.Write(picture.WidthFraction);
                         writer.Write(picture.HeightFraction);
                     }
+                    if (panels) writer.Write((byte)picture.Pinned);
                     writer.Write(picture.Bytes.Length);
                     writer.Write(picture.Bytes);
                 }

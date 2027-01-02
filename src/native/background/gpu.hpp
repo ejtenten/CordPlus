@@ -12,9 +12,10 @@ struct BackgroundFrame {
     volatile Word revision;
     volatile unsigned width, height;
     volatile Word window;
+    volatile unsigned params[4 + 12 * 10];
     Byte pixels[4 * 3840 * 2160];
 };
-static_assert(sizeof(BackgroundFrame) == 24 + 4 * 3840 * 2160);
+static_assert(sizeof(BackgroundFrame) == 520 + 4 * 3840 * 2160);
 
 // Use the same full-scene invalidation as Phoenix after
 // a surface change. The original drawing code owns all of these fields.
@@ -54,10 +55,13 @@ static_assert(offsetof(BackgroundRenderer, size) == 0x15b0);
 struct BackgroundState {
     BackgroundFrame* frame;
     ID3D11PixelShader* shader;
-    ID3D11ShaderResourceView* texture;
+    ID3D11SamplerState* sampler;
+    ID3D11ShaderResourceView *texture, *spare;
+    unsigned textureWidth, textureHeight;
     ID3D11Buffer* dimensions;
     ID3D11DeviceContext* context;
     WindowSize size;
+    unsigned params[4 + 12 * 10];
     Word revision, visible, nextMeasurement;
     volatile long painting;
     // These are only valid inside the synchronous RenderScene call.
@@ -76,7 +80,9 @@ template <typename T> static void releaseImage(T*& object) {
 
 static void resetWallpaper() {
     releaseImage(Wallpaper.texture);
+    releaseImage(Wallpaper.spare);
     releaseImage(Wallpaper.shader);
+    releaseImage(Wallpaper.sampler);
     releaseImage(Wallpaper.dimensions);
     Wallpaper.context = nullptr;
     Wallpaper.revision = 0;
@@ -96,41 +102,70 @@ static bool uploadWallpaper(ID3D11DeviceContext* context, BackgroundFrame* frame
     if (!device) return false;
     w.context = context;
     if (!w.shader) device->CreatePixelShader(WallpaperPS, sizeof(WallpaperPS), nullptr, &w.shader);
+    if (!w.sampler) {
+        D3D11_SAMPLER_DESC desc = {};
+        desc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        desc.MaxAnisotropy = 1;
+        device->CreateSamplerState(&desc, &w.sampler);
+    }
     bool updateSize = !w.dimensions || w.size.width != size.width || w.size.height != size.height;
     if (!w.dimensions) {
-        D3D11_BUFFER_DESC desc = {16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+        D3D11_BUFFER_DESC desc = {sizeof(w.params), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
         device->CreateBuffer(&desc, nullptr, &w.dimensions);
     }
-    if (w.dimensions && updateSize) {
-        unsigned params[4] = {size.width, size.height};
-        context->UpdateSubresource(w.dimensions, 0, nullptr, params, 0, 0);
-        w.size = size;
-    }
+
 
     // Only swap a complete upload. Keep drawing the previous texture during
     // a resize, a concurrent publication or a transient GPU allocation error.
-    if (update && w.shader && w.dimensions) {
+    if (update && w.shader && w.sampler && w.dimensions) {
         unsigned width = frame->width, height = frame->height;
+        unsigned params[4 + 12 * 10];
+        for (unsigned i = 2; i < 124; ++i) params[i] = frame->params[i];
         if (!width && !height && frame->revision == revision) {
             releaseImage(w.texture);
+            releaseImage(w.spare);
             w.revision = revision;
         } else if (width && height && width <= 8192 && height <= 8192 &&
                    Word(width) * height <= 3840 * 2160) {
-            ID3D11Texture2D* texture = nullptr;
-            ID3D11ShaderResourceView* view = nullptr;
-            D3D11_TEXTURE2D_DESC desc = {width, height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0},
-                                         D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-            D3D11_SUBRESOURCE_DATA data = {frame->pixels, width * 4, 0};
-            if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &texture))) {
-                device->CreateShaderResourceView(texture, nullptr, &view);
-                texture->Release();
+            // Ping-pong two textures of the same size. Never overwrite the
+            // visible one until the shared revision has been checked again.
+            bool same = w.textureWidth == width && w.textureHeight == height;
+            if (!same) releaseImage(w.spare);
+            if (w.spare) {
+                ID3D11Resource* image = nullptr;
+                w.spare->GetResource(&image);
+                context->UpdateSubresource(image, 0, nullptr, frame->pixels, width * 4, 0);
+                image->Release();
+            } else {
+                ID3D11Texture2D* texture = nullptr;
+                D3D11_TEXTURE2D_DESC desc = {width, height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0},
+                                             D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0};
+                D3D11_SUBRESOURCE_DATA data = {frame->pixels, width * 4, 0};
+                if (SUCCEEDED(device->CreateTexture2D(&desc, &data, &texture))) {
+                    device->CreateShaderResourceView(texture, nullptr, &w.spare);
+                    texture->Release();
+                }
             }
-            if (view && frame->revision == revision) {
-                releaseImage(w.texture);
-                w.texture = view;
+            if (w.spare && frame->revision == revision) {
+                if (!same) releaseImage(w.texture);
+                auto previous = w.texture;
+                w.texture = w.spare;
+                w.spare = previous;
+                w.textureWidth = width;
+                w.textureHeight = height;
                 w.revision = revision;
-            } else releaseImage(view);
+                for (unsigned i = 2; i < 124; ++i) w.params[i] = params[i];
+                updateSize = true;
+            } else if (!same) releaseImage(w.spare);
         }
+    }
+    if (w.dimensions && updateSize) {
+        w.params[0] = size.width;
+        w.params[1] = size.height;
+        context->UpdateSubresource(w.dimensions, 0, nullptr, w.params, 0, 0);
+        w.size = size;
     }
     device->Release();
     return w.texture != nullptr;
@@ -212,16 +247,21 @@ extern "C" void PaintBackground(ID3D11DeviceContext** handle, unsigned vertices,
     auto context = *handle;
     ID3D11PixelShader* shader = nullptr;
     ID3D11ShaderResourceView* resource = nullptr;
+    ID3D11SamplerState* sampler = nullptr;
     ID3D11Buffer* buffer = nullptr;
     context->PSGetConstantBuffers(5, 1, &buffer);
     context->PSGetShaderResources(7, 1, &resource);
+    context->PSGetSamplers(7, 1, &sampler);
     context->PSGetShader(&shader, nullptr, nullptr);
     context->PSSetConstantBuffers(5, 1, &w.dimensions);
     context->PSSetShaderResources(7, 1, &w.texture);
+    context->PSSetSamplers(7, 1, &w.sampler);
     context->PSSetShader(w.shader, nullptr, 0);
     DrawQuads(handle, vertices, count, first, instance);
     context->PSSetShader(shader, nullptr, 0);
     context->PSSetShaderResources(7, 1, &resource);
+    context->PSSetSamplers(7, 1, &sampler);
+    releaseImage(sampler);
     context->PSSetConstantBuffers(5, 1, &buffer);
     releaseImage(shader);
     releaseImage(resource);

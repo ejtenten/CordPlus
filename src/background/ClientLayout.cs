@@ -10,6 +10,11 @@ internal struct ClientLayout
     internal double Servers, Chat, Members, Top, Header;
     internal bool Measured;
 
+    internal double ChatDivider(double width)
+    {
+        return Size.Width > 0 ? Chat * width / Size.Width : 0;
+    }
+
     internal static ClientLayout Estimate(Size size, double dpiScale)
     {
         double unit = Math.Min(dpiScale > 0 ? dpiScale : 1, Math.Min(size.Width / 800, size.Height / 300));
