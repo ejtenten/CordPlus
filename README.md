@@ -41,7 +41,7 @@ The installer checks compatibility, backs up `Discord.exe`, and installs a modif
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
 - **Inputs** - Install a supported Windows x64 Discord Phoenix version or provide its original executable in `.work/phoenix-2.0.<build>.original`. Run `python tools/profiles.py --list` for supported filenames.
 
-Double-click `build.cmd` to unblock the required scripts and build `CordPlus-X_X_X.exe` in the project folder. See `build/build.log` for details.
+Run `.\build.ps1` from the project root to build `CordPlus-X_X_X.exe` in the project folder. See `build/build.log` for details.
 
 <details>
 <summary>Optional signed release - create your own signing key</summary>
