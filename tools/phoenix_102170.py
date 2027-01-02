@@ -46,6 +46,7 @@ SETTINGS.update({
     "GearContinue": 0x12B664B9,
     "AccountContinue": 0x12B587E6,
     "WrapMemberName": 0x125278C0,
+    "WrapChannelMember": 0x125276FA,
     "AddName": 0xDCDDA70,
     "PushChild": 0xCF3B220,
     "EraseCached": 0xCC5F0B0,
@@ -58,7 +59,6 @@ SETTINGS.update({
     "NotificationsDone": 0xCE25616,
     "RemoveLocal": 0xC1AB1B0,
     "ComposerTyping": 0xC9AE480,
-    "CreateOutgoing": 0xDBB2EC0,
     "ComposerLocation": 0x14911540,
     "ReadClient": 0xC847860,
     "FindChannel": 0xCC57050,
@@ -85,10 +85,10 @@ SETTINGS.update({
 
 # 101989 RVA -> new RVA and original instruction bytes.
 MOVED = {
-    0xC4ED601: (0xC4EEA31, "e88a446c01"),
     0x67AB96B: (0x67AB96B, "e8004c7906"),
     0x17444C: (0x17444C, "488d0de542fb13"),
     0x12B60C02: (0x12B664B2, "488d059846aa07"),
+    0x11A7EC5: (0x11A7EC5, "e8a65bb30c"),
     0x115025C: (0x115025C, "e8e7671e0d"),
     0x12B52F30: (0x12B587E0, "8a8740050000"),
     0x15B23F9: (0x15B23F9, "e872b6720c"),
@@ -97,6 +97,8 @@ MOVED = {
     0xDDD263F: (0xDDF335F, "e85c457304"),
     0xDDD7F31: (0xDDF8C51, "e86aec7204"),
     0xDDD8172: (0xDDF8E92, "e829ea7204"),
+    0x124A98C1: (0x124AF171, "e884850700"),
+    0x124A9B03: (0x124AF3B3, "e842830700"),
     0x124AF62F: (0x124B4EDF, "e8dc290700"),
     0x124AF871: (0x124B5121, "e89a270700"),
     0xCC6A779: (0xCC6C4E9, "e8c22bffff"),

@@ -39,8 +39,6 @@ function Send-ExplorerChange([string]$Root, [string]$Installer, [bool]$Replacing
 }
 
 function Publish-Release([hashtable]$Release, [array]$Profiles, [string]$IconHash) {
-    $installer = $Release.Installer
-    $staged = $Release.Staged
     # Remember the installed image for subsequent releases, including users
     # who skip versions. Never record the EXE download hash as a client hash.
     $entries = @(foreach ($profile in $Profiles) {
@@ -53,7 +51,12 @@ function Publish-Release([hashtable]$Release, [array]$Profiles, [string]$IconHas
     if ($entries.Count) {
         Add-Content -Encoding Ascii -LiteralPath 'src\releases.txt' -Value $entries
     }
-    # Publish only the validated build, next to build.ps1.
+    Publish-Installer -Release $Release -IconHash $IconHash
+}
+
+function Publish-Installer([hashtable]$Release, [string]$IconHash) {
+    $installer = $Release.Installer
+    $staged = $Release.Staged
     $replacing = Test-Path -LiteralPath $installer -PathType Leaf
     if ($replacing) {
         # An open installer keeps its image locked. Give Windows an explicit backup

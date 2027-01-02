@@ -104,14 +104,15 @@ def render_catalog(active, retired, history):
     return "\n".join(lines + ["}", ""])
 
 
-def selected_profiles(option):
+def selected_profiles(option=None):
     active, retired = select_profiles(PROFILES)
-    if not option:
+    if option is None:
         return active, retired
     ids = option.removeprefix("--only=").split(",")
     selected = [p for p in active if str(p.number) in ids]
     if ids != [str(p.number) for p in selected]:
         raise ValueError("Expected active Phoenix builds in ascending order")
+    # Keep recognition for removal without advertising missing writers.
     return selected, retired + [p for p in active if p not in selected]
 
 
@@ -137,4 +138,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 1:
         prepare_catalog()
     else:
-        raise SystemExit("Usage: python tools/profiles.py [--list]")
+        raise SystemExit("Usage: python tools/profiles.py [--list | --only=BUILD,...]")

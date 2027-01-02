@@ -3,7 +3,7 @@
 VERSION = "2.0.101989"
 ORIGINAL = "12419bc30b7ed74ed5d02dbbf6da0a9ae6df7266c8d2153a9c93f461b2737085"
 UI = 0x21F07000
-STATE = UI + 0x18000
+STATE = UI + 0x14000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 232689152  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x21EF4A00
@@ -112,8 +112,10 @@ SETTINGS = {
     "AccountContinue": 0x12B52F36,
     "PresenceContinue": 0xC0828FF,
     "WrapMemberName": 0x12522010,
+    "WrapChannelMember": 0x12521E4A,
     "AddName": 0xDCBCD50,
     "AddBadge": 0x8B40ABE,
+    "NativeIcon": 0xB2CBE00,
     "SvgAny": 0xB113250,
     "PushChild": 0xCF394B0,
     "EraseCached": 0xCC5D340,
@@ -154,7 +156,6 @@ SETTINGS = {
     "CommandBody": 0x5F29F5D,
     "ReplyContinue": 0x614C134,
     "ComposerTyping": 0xC9AC730,
-    "CreateOutgoing": 0x10776F50,
     "ChatWorkspace": 0x6246EFD,
     "WorkspaceClient": 0xA3CBF90,
     "ComposerLocation": 0x1490C530,
@@ -205,6 +206,7 @@ WIDGETS = (
     (0x7646E08, "e8399fa502", "PageTitle"),
     (0x141242, "0fb683e8030000", "PageBody"),
     (0x12B60C02, "488d05484eaa07", "Gear"),
+    (0x11A7EC5, "e8864eb10c", "SharedProfile"),
     (0x115025C, "e8c75a1c0d", "ProfileBanner"),
     (0x20C8F1, "e83a53dfff", "SettingsListener"),
     (0x5F0C39A, "e80e920f04", "ChatTime"),
@@ -217,8 +219,14 @@ WIDGETS = (
     (0xDDD263F, "e8ccf97404", "Member"),
     (0xDDD7F31, "e8daa07404", "MemberSecond"),
     (0xDDD8172, "e8999e7404", "MemberSecond"),
+    (0x124A98C1, "e884850700", "ChannelMember"),
+    (0x124A9B03, "e842830700", "ChannelMember"),
     (0x124AF62F, "e8dc290700", "AlternateMember"),
     (0x124AF871, "e89a270700", "AlternateMember"),
+    (0xABA85B4, "e847387200", "MemberIcon"),
+    (0xABA932B, "e8d02a7200", "MemberIcon"),
+    (0xABAA104, "e8f71c7200", "MemberIcon"),
+    (0xABAADEA, "e811107200", "MemberIcon"),
     (0xCC6A779, "e8c22bffff", "CachedDeletion"),
     (0xCE23832, "488b8550080000", "DeletedEvents"),
     (0x7F7CC4E, "e89eb3efff", "DeletedStyle"),
@@ -240,7 +248,6 @@ WIDGETS = (
     (0x614C12D, "418a4630884528", "ReplyDefault"),
     (0x613AAC8, "e8631c8706", "Typing"),
     (0xC9AC71D, "e80e000000", "Typing"),
-    (0xC4ED601, "e84a992804", "Outgoing"),
     (0x7F86EC9, "e8c2e08a06", "MessageCalendar"),
     (0x7F86FBD, "e87edd8a06", "MessageClock"),
     (0x7F8703A, "e801dd8a06", "MessageClock"),

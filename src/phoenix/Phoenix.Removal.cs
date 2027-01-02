@@ -10,6 +10,9 @@ internal sealed partial class Phoenix
 
     string InspectForRemoval()
     {
+        // Only the active installer has a pinned source. Recheck that exact
+        // file and its original, including after the client exits.
+        if (setupSource != null) return CheckSetupSource();
         Regular(Root);
         Regular(Path.GetDirectoryName(Client));
         Regular(Client);
@@ -23,12 +26,13 @@ internal sealed partial class Phoenix
     internal List<Phoenix> FindInstallations()
     {
         var matches = new List<Phoenix>();
-        if (!Directory.Exists(Root)) return matches;
+        if (setupSource == null && !Directory.Exists(Root)) return matches;
         Regular(Root);
         foreach (string dir in Directory.EnumerateDirectories(Root, "phoenix-*"))
         {
             Version number;
             if (!TryFolderVersion(dir, out number)) continue;
+            if (setupSource != null && number == ClientVersion) continue;
             Regular(dir);
             var item = new Phoenix(Root, profiles, number);
             if (!File.Exists(item.Client)) continue;
@@ -36,6 +40,13 @@ internal sealed partial class Phoenix
             if (hash == null || hash == item.Profile.Original) continue;
             item.removalHash = hash;
             matches.Add(item);
+        }
+        // Reuse the inspected instance for the active folder. A new Phoenix
+        // instance would lose the verified identity of a local build.
+        if (setupSource != null)
+        {
+            removalHash = InspectForRemoval();
+            if (removalHash != Profile.Original) matches.Add(this);
         }
         return matches;
     }
@@ -53,6 +64,12 @@ internal sealed partial class Phoenix
             File.Replace(item.Original, item.Client, null);
             if (Hash(item.Client) != item.Profile.Original)
                 throw new IOException("The installed files failed verification.");
+            if (item == this)
+            {
+                reinstallSource = setupSource = null;
+                SetupVersion = null;
+                installed = false;
+            }
         }
     }
 }

@@ -15,6 +15,7 @@ struct Quad {
 };
 StructuredBuffer<Quad> quads : register(t1);
 Texture2D<float4> image : register(t7);
+SamplerState imageSampler : register(s7);
 cbuffer GlobalParams : register(b0) {
     float4 gammaRatios, viewport;
     uint2 rendering;
@@ -23,8 +24,17 @@ cbuffer GlobalParams : register(b0) {
 cbuffer SceneClips : register(b3) {
     float4 clips[1024];
 };
+struct Layer {
+    float4 rect;
+    float4 tile;
+    float opacity;
+    float3 pad;
+};
 cbuffer WallpaperParams : register(b5) {
     uint2 windowSize;
+    uint layerCount;
+    float groupOpacity;
+    Layer layers[10];
 };
 
 // GPUI's vertex shader has already converted the two endpoints to the
@@ -72,10 +82,23 @@ float4 Wallpaper(nointerpolation uint index : TEXCOORD0, nointerpolation uint fi
     // use a packed, signed translation and can have a much smaller viewport.
     int2 offset = int2((packedOffset << 16) >> 16, packedOffset >> 16);
     float2 screen = position.xy + offset;
-    uint width, height;
-    image.GetDimensions(width, height);
-    float2 uv = screen * float2(width, height) / windowSize;
-    float4 photo = image.Load(int3(uv, 0));
+    float2 uv = screen / windowSize;
+    float4 photo = 0;
+    if (!layerCount) photo = image.SampleLevel(imageSampler, uv, 0);
+    else {
+        uint w, h;
+        image.GetDimensions(w, h);
+        [loop] for (uint i = 0; i < min(layerCount, 10u); ++i) {
+            Layer layer = layers[i];
+            float2 localUV = (uv - layer.rect.xy) / max(layer.rect.zw, 1e-8);
+            if (any(layer.rect.zw <= 0) || any(localUV < 0) || any(localUV >= 1)) continue;
+            // Keep bilinear samples within the layer, including at the seam.
+            float2 pos = layer.tile.xy + clamp(localUV * layer.tile.zw, 0.5, layer.tile.zw - 0.5);
+            float4 pixel = image.SampleLevel(imageSampler, pos / float2(w, h), 0) * layer.opacity;
+            photo = pixel + photo * (1 - pixel.a);
+        }
+        photo *= groupOpacity;
+    }
     Quad q = quads[index & 0x7fffffff];
     if (fill == 1) base = gradientFill(q, local, base, other);
 

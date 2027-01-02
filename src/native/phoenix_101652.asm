@@ -155,7 +155,7 @@ SelectionMenu ENDP
 MessageMenu PROC
     mov r15, [rbp+1010h]
     mov rcx, [r15+1E8h]
-    call CommunityMenu
+    call IsDeleted
     test al, al
     mov rax, [rbp+1078h]
     jz BuildMenu
@@ -190,8 +190,12 @@ ProfileRow PROC
     jmp ProfileName
 ProfileRow ENDP
 
+EXTERN ModalBanner:PROC
+; Use the same banner art layer for popouts and full profiles.
 ProfileBanner PROC
     mov r9, [r12+22E8h]
+    cmp byte ptr [rbp+0F4Ch], 1
+    je ModalBanner
     jmp BannerWithBadge
 ProfileBanner ENDP
 

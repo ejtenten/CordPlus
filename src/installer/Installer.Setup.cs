@@ -10,7 +10,6 @@ internal sealed partial class Installer
     {
         internal readonly Operation Selected;
         internal readonly bool Install;
-        internal readonly bool Reinstall;
         internal readonly string ExpectedHash;
         internal bool Closed, Changed, Restarting;
 
@@ -18,13 +17,12 @@ internal sealed partial class Installer
         {
             Selected = selected;
             Install = selected != Operation.Uninstall;
-            Reinstall = selected == Operation.Reinstall;
             ExpectedHash = Install ? profile.CordPlus : profile.Original;
         }
 
         internal string InitialStatus()
         {
-            if (Reinstall)
+            if (Selected == Operation.Reinstall)
                 return "Reinstalling CordPlus";
             return Install ? "Preparing CordPlus" : "Preparing to restore Discord";
         }
@@ -85,7 +83,7 @@ internal sealed partial class Installer
             Dispatcher.Invoke(() => Wait("Verifying files"));
         };
         if (attempt.Install)
-            phoenix.Change(true, close, attempt.Reinstall);
+            phoenix.InstallForSetup(close);
         else
             phoenix.RestoreInstallations(item =>
             {
@@ -127,7 +125,8 @@ internal sealed partial class Installer
                     attempt.Restarting = false;
                     message += " The original Discord app has been restored.";
                 }
-                if (!attempt.Changed || attempt.Install)
+                // Never restart an unrecognized image when repair was interrupted.
+                if (!phoenix.PendingReinstall && (!attempt.Changed || attempt.Install))
                     phoenix.Launch();
             }
         }

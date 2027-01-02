@@ -3,7 +3,7 @@
 VERSION = "2.0.101652"
 ORIGINAL = "5936e95f13aa4112b1115afc9c2bd158b7d802681145f73d2f823dd202ce93b0"
 UI = 0x1FE42000
-STATE = UI + 0x18000
+STATE = UI + 0x14000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 215675392  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x1FE2F800
@@ -111,6 +111,7 @@ SETTINGS = {
     "WrapMemberName": 0xEA9DADB,
     "AddName": 0xA5B3D20,
     "AddBadge": 0x787651E,
+    "NativeIcon": 0xA36EDA0,
     "SvgAny": 0xA1E61B0,
     "PushChild": 0xA65BF20,
     "EraseCached": 0xDA24AF0,
@@ -155,7 +156,6 @@ SETTINGS = {
     "CommandBody": 0x6FBD789,
     "ReplyContinue": 0x723CB75,
     "ComposerTyping": 0xC92ACC0,
-    "CreateOutgoing": 0xBFC0EC0,
     "ChatWorkspace": 0x733F224,
     "WorkspaceClient": 0x8FE12C0,
     "ComposerLocation": 0x13A4E0F0,
@@ -220,6 +220,10 @@ WIDGETS = (
     (0xCF1B856, "e88022b801", "Member"),
     (0xEA987DC, "e8fa520000", "AlternateMember"),
     (0xEA98A2F, "e8a7500000", "AlternateMember"),
+    (0x997CDE5, "e8b61f9f00", "MemberIcon"),
+    (0x997D6E5, "e8b6169f00", "MemberIcon"),
+    (0x999C37E, "e81d2a9d00", "MemberIcon"),
+    (0x999CFF9, "e8a21d9d00", "MemberIcon"),
     (0xDA31EA9, "e8422cffff", "CachedDeletion"),
     (0xDC0CE01, "488b8500090000", "DeletedEvents"),
     (0x718B2E4, "e82576e5ff", "DeletedStyle"),
@@ -242,7 +246,6 @@ WIDGETS = (
     (0x723CB6E, "418a4630884528", "ReplyDefault"),
     (0x722BB05, "e8b6f16f05", "Typing"),
     (0xC92ACAD, "e80e000000", "Typing"),
-    (0xC49F331, "e88a1bb2ff", "Outgoing"),
     (0x718F0D2, "e829ad1407", "MessageCalendar"),
     (0x718F1C6, "e8e5a91407", "MessageClock"),
     (0x718F239, "e872a91407", "MessageClock"),

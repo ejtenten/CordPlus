@@ -1,7 +1,8 @@
-function Save-PhoenixReferences([array]$Profiles, [string]$Discord = "$env:LOCALAPPDATA\Discord") {
+function Save-PhoenixReferences([array]$Profiles) {
     $work = New-Item -ItemType Directory -Force .work
-    if (!(Test-Path -LiteralPath $Discord -PathType Container)) { return }
-    foreach ($dir in Get-ChildItem -LiteralPath $Discord -Directory -Filter 'phoenix-2.0.*') {
+    $discord = Join-Path $env:LOCALAPPDATA 'Discord'
+    if (!(Test-Path -LiteralPath $discord -PathType Container)) { return }
+    foreach ($dir in Get-ChildItem -LiteralPath $discord -Directory -Filter 'phoenix-2.0.*') {
         if ($dir.Name -notmatch '^phoenix-2\.0\.([1-9][0-9]{4,8})$') { continue }
         $id = $Matches[1]
         $target = Join-Path $work.FullName "$($dir.Name).original"
@@ -66,15 +67,7 @@ function Get-CurrentReference([string]$Path, [string]$Build = "101652") {
     return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
 }
 
-function Invoke-CommunityCompiler([hashtable]$Tools) {
-    $includes = $Tools.Includes
-    $libraries = $Tools.Libraries
-    & $Tools.Cpp /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /guard:cf @includes /Fobuild\Host.obj /Febuild\CommunityHost.exe src\community\Host.cpp /link @libraries /guard:cf advapi32.lib userenv.lib
-    if ($LASTEXITCODE) { throw 'Community host compilation failed.' }
-}
-
 function Invoke-NativeBuild([hashtable]$Tools, [string[]]$References) {
-    Invoke-CommunityCompiler $Tools
     & $Tools.Python tools\catalog.py
     if ($LASTEXITCODE) { throw 'Invalid plugin catalog.' }
     Invoke-PluginCompiler -Tools $Tools
@@ -87,6 +80,8 @@ function Invoke-NativeBuild([hashtable]$Tools, [string[]]$References) {
     New-Item -ItemType Directory -Force build\101989 | Out-Null
     foreach ($profileId in '101652', '101989') {
         $flags = Get-PluginCompilerFlags
+        # Limit automatic inlining to fit the shared 80 KiB code region.
+        $flags += '/Ob1'
         if ($profileId -eq '101989') { $flags += '/DCP_101989' }
         $flags += $Tools.Includes
         & $Tools.Cpp @flags /Ibuild\101652 /Ibuild /Iplugins "/Fobuild\$profileId\plugins.obj" src\native\phoenix_101652.cpp

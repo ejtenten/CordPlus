@@ -14,10 +14,7 @@ struct Preferences {
     Word methods[6];
     unsigned frame, generation, prompt;
     bool optionFailed;
-    bool libraryRequested;
     void* removing;
-    unsigned libraryLimit;
-    Word libraryFilter;
 };
 
 static_assert(sizeof(Preferences) <= 3008 - 2048);

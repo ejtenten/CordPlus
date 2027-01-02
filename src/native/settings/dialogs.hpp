@@ -69,28 +69,23 @@ __declspec(noinline) static void pluginDialog(Any* out, Context* ctx) {
     ModalAny(out, &dialog, &SettingsLocation);
 }
 
-// Place the backdrop and dialog side by side in the hit-test tree. A click
-// inside the dialog must never bubble to the cancellation action.
-static void dialogLayer(Div* layer) {
-    stack(layer, true, 0);
-    auto style = DivStyle(layer);
+// Sibling hitboxes keep clicks inside the modal from bubbling to the backdrop.
+__declspec(noinline) static void dialogLayers(Div* scrim, Context* ctx, Any* modal, bool removing) {
+    Div base, identified, panel, shield;
+    stack(&base, false, 0);
+    auto style = DivStyle(&base);
     style[Style::Position] = Style::Absolute;
-    style[Style::AlignItems] = style[Style::JustifyContent] = Style::Center;
     for (unsigned i = 0; i < 4; ++i)
         length(style, Style::Top + i * 8, 0);
-}
-
-__declspec(noinline) static void addBackdrop(Div* parent, Context* ctx, Action cancel) {
-    Div layer, blocker, painted, target;
-    dialogLayer(&layer);
-    Occlude(&blocker, &layer);
-    Hsla shade;
-    Color(&shade, 0x00000099);
-    Background(&painted, &blocker, &shade);
-    auto id = literal("cordplus-dialog-backdrop");
-    DivId(&target, &painted, id.text, id.size);
-    PushClick(Interactivity(&target) + 0x2e8, capture(ctx, cancel), Prefs.methods);
-    append(parent, &target);
+    static constexpr char id[] = "cordplus-dismiss-backdrop";
+    DivId(&identified, &base, id, sizeof(id) - 1);
+    auto click = capture(ctx, removing ? cancelRemoval : dismissOptions);
+    PushClick(Interactivity(&identified) + 0x2e8, click, Prefs.methods);
+    append(scrim, &identified);
+    stack(&panel, true, 0);
+    PushChild(panel.data + 0x40, modal);
+    Occlude(&shield, &panel);
+    append(scrim, &shield);
 }
 
 extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx) {
@@ -98,7 +93,6 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
     // must discard pending dialogs, including after closing with Esc.
     bool removing = PromptOpen == Byte(Panel::Removal);
     bool sameFrame = Prefs.frame == ctx->entity && Prefs.generation == ctx->generation;
-    if (!sameFrame || ShowPlugins != 1) Prefs.libraryRequested = false;
 #ifdef CP_IMAGE_BACKGROUND
     if ((!sameFrame || ShowPlugins != 1) && Badges.view)
         Badges.view->preview.closed = Badges.view->editor;
@@ -111,7 +105,7 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
     if (!PromptOpen) return SettingsFrame(out, theme, content);
 #endif
 
-    Div frame, center, panel, shield;
+    Div frame, center, blocker, scrim;
     stack(&frame, true, 0);
     fullWidth(&frame);
     length(DivStyle(&frame), Style::Height, 1, 2);
@@ -138,18 +132,23 @@ extern "C" void* RenderFrame(void* out, void* theme, Any* content, Context* ctx)
         return SettingsFrame(out, theme, &page);
     }
 #endif
-    dialogLayer(&center);
-    addBackdrop(&center, ctx, removing ? cancelRemoval : dismissOptions);
+    stack(&center, true, 0);
+    auto style = DivStyle(&center);
+    style[Style::Position] = Style::Absolute; // absolute within the settings frame, outside the scroller
+    style[Style::AlignItems] = style[Style::JustifyContent] = Style::Center;
+    for (unsigned i = 0; i < 4; ++i)
+        length(style, Style::Top + i * 8, 0);
+    Occlude(&blocker, &center);
+    Hsla shade;
+    Color(&shade, 0x00000099);
+    Background(&scrim, &blocker, &shade);
     Any modal, wrapped;
     if (removing)
         confirmation(&modal, ctx);
     else
         pluginDialog(&modal, ctx);
-    stack(&panel, true, 0);
-    PushChild(panel.data + 0x40, &modal);
-    Occlude(&shield, &panel);
-    append(&center, &shield);
-    append(&frame, &center);
+    dialogLayers(&scrim, ctx, &modal, removing);
+    append(&frame, &scrim);
     IntoAny(&wrapped, &frame);
     return SettingsFrame(out, theme, &wrapped);
 }

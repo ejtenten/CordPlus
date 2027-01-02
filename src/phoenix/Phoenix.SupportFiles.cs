@@ -107,19 +107,6 @@ internal sealed partial class Phoenix
                 Regular(path);
                 File.Delete(path);
             }
-        string plugins = Path.Combine(Data, "Plugins");
-        if (Directory.Exists(plugins))
-        {
-            Regular(plugins);
-            foreach (var file in Directory.GetFiles(plugins, "cordplus-community-*.json"))
-            {
-                if (!Regex.IsMatch(Path.GetFileName(file), @"\Acordplus-community-[a-z][a-z0-9_]{1,39}\.json\z"))
-                    continue;
-                Regular(file);
-                File.Delete(file);
-            }
-            if (Directory.GetFileSystemEntries(plugins).Length == 0) Directory.Delete(plugins);
-        }
         CleanUpdates(null);
         if (Directory.GetFileSystemEntries(Data).Length == 0)
             Directory.Delete(Data);

@@ -1,7 +1,6 @@
 ; The owned update String is cloned before Phoenix drops the old Arc<str>.
 ; Both paths pass the inner Message (without its 16-byte Arc header).
 PUBLIC CachedEdit, InlineEdit, EditedBody
-EXTERN CommunityBody:PROC, CommunityMenu:PROC
 EXTERN HistoryOn:BYTE, CloneEdit:PROC, CaptureEdit:PROC, AppendHistory:PROC, AddTime:PROC
 CachedEdit PROC
     cmp HistoryOn, 0
@@ -41,12 +40,14 @@ SharedEdit ENDP
 ; Both chat layouts attach the formatted body to a vertical Leyline node.
 ; R15 holds the outer Arc here, just as in DeletedText below.
 EditedBody PROC
+    cmp HistoryOn, 0
+    je AddTime
 IFDEF CP_101989
-    lea r8, [r13+10h]
+    mov r8, [r13+1F8h]
 ELSE
-    lea r8, [r15+10h]
+    mov r8, [r15+1F8h]
 ENDIF
-    jmp CommunityBody
+    jmp AppendHistory
 EditedBody ENDP
 
 ; Accept the delete reducer and confirmed deletions from the local user.
@@ -227,7 +228,7 @@ MenuReactions ENDP
 MessageMenu PROC
     mov rcx, [rbp+1040h]
     mov rcx, [rcx+1E8h]
-    call CommunityMenu
+    call IsDeleted
     test al, al
     jz ordinaryMenu
     lea rcx, [rbp+0F80h]

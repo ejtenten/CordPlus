@@ -143,7 +143,7 @@
             <Rectangle x:Name="DropFrame" Fill="#2D2D3C" Stroke="#8389DB" StrokeThickness="1.5"
                        StrokeDashArray="5,4" RadiusX="10" RadiusY="10"/>
             <Button x:Name="Browse" AutomationProperties.Name="Add images"
-                    ToolTip="PNG, JPG or BMP · Up to 5 MB per file">
+                    ToolTip="PNG, JPG, BMP or GIF · Up to 5 MB per file">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Path Data="M10,14 V1 M4,7 L10,1 L16,7 M1,13 V17 Q1,19 3,19 H17 Q19,19 19,17 V13"
                           Stroke="#B6BBFF" StrokeThickness="1.8" StrokeStartLineCap="Round"

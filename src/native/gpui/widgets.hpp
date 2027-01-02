@@ -120,11 +120,10 @@ static void sectionDivider(Div* row) {
 struct alignas(8) Label {
     Byte body[0x2d8];
     unsigned tone;
-    unsigned rgba; // Mana's explicit color payload (tone 10), after the theme selector.
 #ifdef CP_101652
-    Byte rest[0x328 - 0x2e0];
+    Byte rest[0x328 - 0x2dc];
 #else
-    Byte rest[0x310 - 0x2e0];
+    Byte rest[0x310 - 0x2dc];
 #endif
 };
 
@@ -158,13 +157,13 @@ __declspec(noinline) static void sectionText(Div* parent, const char (&text)[N],
 
 constexpr float starInset = 7, starSize = 34;
 
-static void surface(Div* out, Div* content, bool controls = true) {
+static void surface(Div* out, Div* content) {
     auto style = DivStyle(content);
     for (unsigned i = 0; i < 4; ++i) {
         length(style, Style::CornerRadii + i * 8, 10);
         length(style, Style::PaddingTop + i * 8, i % 2 ? 16.0f : 12.0f);
     }
-    if (controls) length(style, Style::PaddingBottom, starInset + starSize);
+    length(style, Style::PaddingBottom, starInset + starSize); // keep text clear of the hitbox
     Hsla fill;
     Color(&fill, 0x858ea31f);
     Background(out, content, &fill);

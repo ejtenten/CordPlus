@@ -182,7 +182,6 @@ internal sealed partial class PhoenixLayout
                 report.WriteLine("{0} {1} {2:X8} {3}", p.Kind, p.Name, p.Rva,
                     p.Hits == 1 ? p.Found.ToString("X8") : p.Hits == 0 ? "missing" : "ambiguous");
         }
-        CheckLinkBindings();
         return (locations.Count == points.Count || IsolateMissingSites()) && VerifyTargets(report);
     }
 
@@ -190,6 +189,15 @@ internal sealed partial class PhoenixLayout
     {
         foreach (var p in points)
         {
+            if (p.Name == "ChannelMember")
+            {
+                // Both name branches must belong to the same verified
+                // view_rows frame that saves UserId at rbp + 0x758.
+                const int original = 0x124a7bd9;
+                int frame;
+                if (!locations.TryGetValue(original, out frame) || p.Found - frame != p.Rva - original)
+                    return false;
+            }
             if (p.UsedBody && p.Name == "AlternateFrame")
             {
                 // A movable displacement in the body digest is valid only
@@ -200,7 +208,7 @@ internal sealed partial class PhoenixLayout
                     (!locations.TryGetValue(original, out call) || call - p.Found != original - p.Rva))
                     return false;
             }
-            if (p.Target == 0 || p.Hits == 0 || (LinksUnavailable && p.Name == "Outgoing")) continue;
+            if (p.Target == 0 || p.Hits == 0) continue;
             int target = p.Target;
             if (Portable && target >= DataStart + Bias)
             {

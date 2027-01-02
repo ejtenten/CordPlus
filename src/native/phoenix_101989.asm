@@ -171,7 +171,7 @@ SelectionMenu ENDP
 MessageMenu PROC
     mov r15, [rbp+1070h]
     mov rcx, [r15+1E8h]
-    call CommunityMenu
+    call IsDeleted
     test al, al
     mov rax, [rbp+10F0h]
     jz BuildMenu
@@ -207,8 +207,27 @@ ProfileRow PROC
     jmp ProfileName
 ProfileRow ENDP
 
+; shared_modal.rs renders a separate dialog without the GPUI header.
+; R12 points to the same model used for the dialog's owner and focus.
+EXTERN SharedProfileWithBadge:PROC
+PUBLIC SharedProfile
+SharedProfile PROC
+    ; The dialog geometry precedes the width and height used for this Div.
+    sub rsp, 28h
+    lea rax, [rbp+0C04h]
+    mov [rsp+20h], rax
+    mov r9, [r12+2660h]
+    call SharedProfileWithBadge
+    add rsp, 28h
+    ret
+SharedProfile ENDP
+
+EXTERN ModalBanner:PROC
+; Use the same banner art layer for popouts and full profiles.
 ProfileBanner PROC
     mov r9, [r12+2660h]
+    cmp byte ptr [rbp+0F97h], 1
+    je ModalBanner
     jmp BannerWithBadge
 ProfileBanner ENDP
 
@@ -259,6 +278,13 @@ AlternateChatTime PROC
     xor ecx, ecx
     jmp BeforeTime
 AlternateChatTime ENDP
+EXTERN ChannelMemberName:PROC
+PUBLIC ChannelMember
+ChannelMember PROC
+    ; view_rows.rs saves the user ID from +260h, before building the avatar.
+    mov r8, [rbp+758h]
+    jmp ChannelMemberName
+ChannelMember ENDP
 MemberSecond PROC
     mov r8, [rbp+768h]
     jmp MemberName

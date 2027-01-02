@@ -3,7 +3,7 @@
 VERSION = "2.0.101321"
 ORIGINAL = "fac6bd3e5632a0a7f4cd810a9b1db23590eda81123a78bdd0446c4794746d1bc"
 UI = 0x1DF38000
-STATE = UI + 0x18000
+STATE = UI + 0x14000
 STATE_SIZE = 0x121000 + 0x810000
 INITIALIZED = 210966528  # SizeOfInitializedData for the compatibility map
 END_OF_SECTIONS = 0x1DF27C00
@@ -82,7 +82,6 @@ SETTINGS = {
     "NotificationsDone": 0xC7495AF,
     "ReplyContinue": 0x6E07C14,
     "ComposerTyping": 0xB844330,
-    "CreateOutgoing": 0xDDD1A10,
     "ChatWorkspace": 0x6A5A1B9,
     "WorkspaceClient": 0xA0CFBC0,
     "ComposerLocation": 0x144A3A60,
@@ -92,6 +91,7 @@ SETTINGS = {
     "Relationship": 0xC661300,
     "WrapMemberName": 0xF4E2F0C,
     "AddBadge": 0xE3913A4,
+    "NativeIcon": 0x9804550,
     "PresenceContinue": 0xA60F53D,
     "AddName": 0x9A432B0,
     "MakeLabel": 0x9665E00,
@@ -188,7 +188,6 @@ WIDGETS = (
     (0x6E07C0C, "458a6e30418a4631", "ReplyDefault"),
     (0x6DF7F5E, "e8cdc3a404", "Typing"),
     (0xB84431D, "e80e000000", "Typing"),
-    (0xB397A21, "e8ea9fa302", "Outgoing"),
     (0xA60F536, "4889f00f287520", "Presence"),
     (0x6B68231, "e856f96201", "ChatTime"),
     (0x6B6CEA6, "e80d680000", "AlternateChatTime"),
@@ -198,6 +197,10 @@ WIDGETS = (
     (0xBD952F0, "e817dc7403", "Member"),
     (0xF4DED9B, "e86c410000", "AlternateMember"),
     (0xF4DEFF4, "e8133f0000", "AlternateMember"),
+    (0x8CF6744, "e807deb000", "MemberIcon"),
+    (0x8CF74BB, "e890d0b000", "MemberIcon"),
+    (0x8CF8594, "e8b7bfb000", "MemberIcon"),
+    (0x8CF927A, "e8d1b2b000", "MemberIcon"),
     (0x1631A69, "e842184108", "DirectRow"),
     (0x1048474D, "418a8690030000", "AccountPanel"),
     (0x11FCAAB, "e8f0a1c108", "ProfileRow"),

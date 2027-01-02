@@ -56,6 +56,24 @@ def layout_changes(folder, profile, image):
     callback = addresses.get("CheckPlugin")
     widgets = selected_widgets(addresses) if profile is legacy else profile.WIDGETS
     changes = {}
+    if not mapped_only and profile in (latest, stable):
+        # Check the UserId load used by both channel-members-view name calls.
+        first = next(rva for rva, _, name in widgets if name == "ChannelMember")
+        pos = first - (0x124AF171 - 0x124AD489) - 0xC00
+        if image[pos:pos + 14] != bytes.fromhex("488b826002000048898558070000"):
+            raise ValueError("Different Phoenix channel member frame")
+        # shared_modal.rs holds the profile model in R12 and reads the
+        # dialog owner's ID from the same field used by SharedProfile.
+        dialog = next(rva for rva, _, name in widgets if name == "SharedProfile")
+        pos = dialog - (0x11A7EC5 - 0x11A795C) - 0xC00
+        if image[pos:pos + 17] != bytes.fromhex("4989f4488b164c8b46084c8b8e60260000"):
+            raise ValueError("Different Phoenix shared profile model")
+        for source, expected in ((0x11A7900, "488d8d040c00000f28c80f28d6"),
+                                 (0x11A7C4A, "f30f10bd080c0000"),
+                                 (0x11A7C88, "f3440f10850c0c0000")):
+            pos = dialog - (0x11A7EC5 - source) - 0xC00
+            if image[pos:pos + len(expected) // 2] != bytes.fromhex(expected):
+                raise ValueError("Different Phoenix shared profile dimensions")
     for address, original, label in widgets:
         before = bytes.fromhex(original)
         pos = address - 0xC00

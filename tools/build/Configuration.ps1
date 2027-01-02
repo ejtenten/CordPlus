@@ -55,7 +55,7 @@ function Get-PhoenixLayoutOptions {
 }
 
 # Keep the lists explicit. Test fixtures never enter the installer by directory glob.
-function Get-CompilationOptions([string]$Compiler) {
+function Get-CompilationOptions([string]$Compiler, [string]$PackageKey = 'src\ReleaseKey.txt') {
     $fx = Split-Path $Compiler
     $core = @(
         '/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+'
@@ -74,7 +74,7 @@ function Get-CompilationOptions([string]$Compiler) {
     $resources = @('/win32manifest:src\app.manifest', '/win32icon:build\CordPlus.ico')
     $updates = @(
         '/resource:build\Uninstall.exe,CordPlus.Remove'
-        '/resource:src\ReleaseKey.txt,CordPlus.ReleaseKey'
+        "/resource:$PackageKey,CordPlus.ReleaseKey"
         '/reference:System.Runtime.Serialization.dll', '/reference:System.Net.Http.dll'
         'src\updates\Updates.cs', 'src\updates\ReleasePackage.cs'
     )
@@ -86,22 +86,13 @@ function Get-CompilationOptions([string]$Compiler) {
         '/resource:src\updates\UpdateNotice.xaml,CordPlus.Notice'
         '/resource:src\background\Editor.xaml,CordPlus.Background'
         'src\background\BackgroundEditor.cs', 'src\background\DiscordPreview.cs'
-        'src\background\ClientLayout.cs'
+        'src\background\ClientLayout.cs', 'src\background\GifPlayback.cs'
         'src\background\Composition.cs', 'src\background\BackgroundSession.cs'
         '/resource:build\Logo.png,CordPlus.Logo', '/resource:assets\Phoenix.jpg,CordPlus.Backdrop'
         'src\installer\Program.cs', 'src\installer\Installer.cs', 'src\installer\Installer.Setup.cs'
         'src\installer\Installer.View.cs', 'src\installer\Installer.Motion.cs'
         'src\updates\UpdateNotice.cs', 'src\updates\UpdateMonitor.cs'
         'src\badges\Badges.cs', 'src\badges\BadgeProtocol.cs', 'src\badges\BadgeView.cs'
-        '/resource:build\CommunityHost.exe,CordPlus.CommunityHost'
-        '/resource:community-plugins\clear-links\ClearLinks.plugin.js,CordPlus.ClearLinks'
-        '/resource:src\community\PluginWindow.xaml,CordPlus.PluginWindow'
-        '/resource:src\community\Runtime.js,CordPlus.Runtime'
-        "/reference:$fx\WPF\UIAutomationClient.dll", "/reference:$fx\WPF\UIAutomationTypes.dll"
-        'src\community\PluginEvents.cs', 'src\community\PluginSurfaces.cs', 'src\community\PluginNetwork.cs'
-        'src\community\PluginFrame.cs', 'src\community\PluginControl.cs'
-        'src\community\Plugin.cs', 'src\community\Script.cs', 'src\community\PluginSession.cs'
-        'src\community\PluginWindow.cs', 'src\community\PluginFields.cs', 'src\community\Library.cs'
     )
     return @{
         Uninstaller = $resources + $core + $image + 'src\installer\Remove.cs'

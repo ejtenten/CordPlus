@@ -1,14 +1,39 @@
 #pragma once
 
-#include "../runtime/optional_plugins.hpp"
+#include "presence.hpp"
 
 extern "C" void* WrapMemberName(void*, void*);
 extern "C" void* NewTimeRow();
 extern "C" void* AddTime(void*, void*);
 extern "C" Div* AddName(Div*, Div*, Any*);
-static void* pluginHost(void*, Word, unsigned);
 static void addRowBadge(Div*, Word);
-static void* addMemberBadge(void*, Word);
+static void* addChatBadge(void*);
+
+constexpr float rowBadgeSize = 16;
+constexpr unsigned badgeCoral = 0xff7151ff;
+
+#ifdef CP_101652
+constexpr unsigned short memberSparkles = 582;
+#else
+constexpr unsigned short memberSparkles = 575;
+#endif
+
+// Keep a normal Leyline icon slot in the truncating name row. A small
+// fractional tag distinguishes this slot from Phoenix's own Sparkles.
+// The GPUI button itself always measures exactly 16 logical pixels.
+constexpr float memberSlotSize = rowBadgeSize + 1.f / 64;
+
+__declspec(noinline) static void* addRowIcons(void* row, Word id, Option location) {
+    row = addIndicators(row, id, location);
+    if (!showBadge(id)) return row;
+    if (location == Option::chat) return addChatBadge(row);
+#ifdef CP_PLATFORM
+    Badge slot = {6, memberSlotSize, badgeCoral, {}, memberSparkles, 0, 1};
+    return AddBadge(row, &slot);
+#else
+    return row;
+#endif
+}
 
 // DmRowItem's optional recipient is also used for the avatar. The channel
 // ID is a different field. Only a one-to-one DM (type 1) has a single user.
@@ -34,12 +59,20 @@ extern "C" Div* DirectName(Div* out, Div* row, Any* name, const DirectItem* dm) 
 extern "C" void* MemberName(void* name, void* decoration, Word id) {
     // The horizontal row already contains the name and any guild tag.
     // Phoenix wraps it before adding it to the column above the status.
-    name = pluginHost(name,id,8);
-    return WrapMemberName(addMemberBadge(addIndicators(name, id, Option::members), id), decoration);
+    return WrapMemberName(addRowIcons(name, id, Option::members), decoration);
 }
+
+#ifdef CP_101989
+// channel-members-view has a different decoration type from the other
+// member builders. Preserve its own wrapper, including for an empty row.
+extern "C" void* WrapChannelMember(void*, void*);
+extern "C" void* ChannelMemberName(void* name, void* decoration, Word id) {
+    return WrapChannelMember(addRowIcons(name, id, Option::members), decoration);
+}
+#endif
 
 extern "C" void* BeforeTime(void* row, void* time, Word id) {
     // The alternate header builds the same row inside its time wrapper.
     if (!row) row = NewTimeRow();
-    return AddTime(addIndicators(row, id, Option::chat), time);
+    return AddTime(addRowIcons(row, id, Option::chat), time);
 }

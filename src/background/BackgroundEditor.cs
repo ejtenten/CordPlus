@@ -8,43 +8,6 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using Microsoft.Win32;
 
-internal static class SettingsPopup
-{
-    internal static void Attach(Window window, FrameworkElement panel)
-    {
-        var host = new Viewbox {
-            Child = panel, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12)
-        };
-        window.Content = host;
-        window.WindowStyle = WindowStyle.None;
-        window.AllowsTransparency = true;
-        window.Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
-        window.ResizeMode = ResizeMode.NoResize;
-        window.ShowInTaskbar = false;
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.SourceInitialized += (s, e) =>
-            HwndSource.FromHwnd(new WindowInteropHelper(window).Handle).AddHook(LockPosition);
-        // Only a new press on the dimmed area cancels. Dragging out of a control does not.
-        window.PreviewMouseDown += (s, e) =>
-        {
-            if (e.ChangedButton != MouseButton.Left || Mouse.Captured != null) return;
-            var target = e.OriginalSource as Visual;
-            if (target == null || target == host || host.IsAncestorOf(target)) return;
-            e.Handled = true;
-            window.Close();
-        };
-    }
-
-    // Block the system menu's Move command as well as title-bar dragging.
-    static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
-    {
-        if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
-        return IntPtr.Zero;
-    }
-}
-
 internal sealed class BackgroundEditor : Window
 {
     internal readonly Grid Scene;
@@ -67,12 +30,23 @@ internal sealed class BackgroundEditor : Window
     {
         save = commit;
         draft = current.Copy();
+        foreach (var picture in draft.Pictures)
+            if (picture.Animation != null) picture.Animation.SyncImage();
         using (var stream = typeof(BackgroundEditor).Assembly.GetManifestResourceStream("CordPlus.Background"))
             Scene = (Grid)XamlReader.Load(stream);
         Title = "ImageBackground · CordPlus";
-        SettingsPopup.Attach(this, Scene);
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        SourceInitialized += (s, e) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(LockPosition);
         Preview = new DiscordPreview(draft, Refresh);
-        RenderOptions.SetBitmapScalingMode(Preview, BitmapScalingMode.HighQuality);
+        PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            if (Mouse.Captured == null && CloseOutside(e.GetPosition(Scene))) e.Handled = true;
+        };
         Find<Border>("PreviewHost").Child = Preview;
         Find<Button>("CloseEditor").Click += (s, e) => Close();
         Find<Button>("Cancel").Click += (s, e) => Close();
@@ -126,8 +100,27 @@ internal sealed class BackgroundEditor : Window
         };
         Refresh();
         if (current.SkippedFiles)
-            Error("Unsupported files or files over 5 MB were skipped. Apply will remove them from this layout.");
+            Error("Invalid or oversized files were skipped. Apply will remove them from this layout.");
+        Content = new Viewbox {
+            Child = Scene, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12)
+        };
         SetClientLayout(layout);
+    }
+
+    internal bool CloseOutside(Point position)
+    {
+        if (new Rect(Scene.RenderSize).Contains(position)) return false;
+        Close();
+        return true;
+    }
+
+    // Block the system menu's Move command as well as title-bar dragging.
+    static IntPtr LockPosition(IntPtr hwnd, int message, IntPtr command, IntPtr data, ref bool handled)
+    {
+        if (message == 0x0112 && (command.ToInt64() & 0xfff0) == 0xf010) handled = true;
+        return IntPtr.Zero;
     }
 
     void SyncChanged(object sender, RoutedEventArgs e)
@@ -180,7 +173,7 @@ internal sealed class BackgroundEditor : Window
     {
         var dialog = new OpenFileDialog {
             Multiselect = true, Title = "Add background images",
-            Filter = "Images (*.png, *.jpg, *.jpeg, *.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+            Filter = "Images (*.png, *.jpg, *.jpeg, *.bmp, *.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif"
         };
         if (dialog.ShowDialog(this) == true) AddFiles(dialog.FileNames);
     }
@@ -201,16 +194,23 @@ internal sealed class BackgroundEditor : Window
                 byte[] bytes;
                 using (var input = File.OpenRead(path))
                     bytes = Picture.ReadBytes(input, input.Length);
-                added = new Picture(bytes);
+                added = draft.DecodeLayer(bytes);
                 draft.Pictures.Add(added);
             }
             catch (Exception ex)
             {
-                error = ex is InvalidDataException ? ex.Message : "Couldn’t load the image. Choose a PNG, JPG or BMP file.";
+                error = ex is InvalidDataException ? ex.Message : "Couldn’t load the image. Choose a PNG, JPG, BMP or GIF file.";
             }
         }
         if (added != null) Preview.Select(added);
         if (error != null) Error(error);
+    }
+
+    internal bool Animate(long now, ref long next, bool backgroundChanged)
+    {
+        bool changed = draft.Advance(now, ref next);
+        if (changed || backgroundChanged) Preview.InvalidateVisual();
+        return changed;
     }
 
     internal void Error(string text)
@@ -235,6 +235,7 @@ internal sealed class BackgroundEditor : Window
 
     void Refresh()
     {
+        RenderOptions.SetBitmapScalingMode(Preview, draft.Animated ? BitmapScalingMode.Linear : BitmapScalingMode.HighQuality);
         int count = draft.Pictures.Count;
         bool full = count == Composition.Limit;
         Find<TextBlock>("Count").Text = count + " / " + Composition.Limit;

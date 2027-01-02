@@ -20,7 +20,7 @@
   {
     "id": "image_background",
     "name": "ImageBackground",
-    "description": "Arrange up to 10 local PNG, JPG or BMP images as your Discord background.",
+    "description": "Arrange up to 10 local images, including animated GIFs, as your Discord background.",
     "enabled": false
   },
   {

@@ -12,45 +12,6 @@ struct BadgeEntry {
     Word prefix, suffix, until;
 };
 
-// Immutable strings once a slot goes live. GPUI borrows them past the render.
-// Removed slots are retired for the rest of the session.
-struct CommunityCard {
-    unsigned flags;
-    char name[64], description[192], id[28], tile[28], gear[28], star[28];
-    unsigned reserved[3];
-};
-struct CommunityView {
-    unsigned active, command, handled, sequence, reply, size, error, ready;
-    Word mask;
-    char query[4096];
-    CommunityCard cards[256];
-};
-static_assert(sizeof(CommunityCard) == 384 && sizeof(CommunityView) == 4136 + 256 * 384);
-
-struct LibraryCard {
-    unsigned status;
-    char name[64], description[192], author[152], button[28];
-};
-struct LibraryView {
-    unsigned request, state;
-    LibraryCard cards[2048];
-};
-static_assert(sizeof(LibraryCard) == 440 && sizeof(LibraryView) == 8 + 2048 * 440);
-
-// Phoenix owns publication. The helper chooses which optional observations to request.
-struct PluginObservation {
-    Word revision, id, channel, edited;
-    unsigned length, reserved;
-    char text[4096];
-};
-struct PluginFeed {
-    unsigned flags, sequence;
-    Word profile, profileTick, target;
-    unsigned placement, click;
-    PluginObservation messages[64];
-};
-static_assert(sizeof(PluginFeed) == 40 + 64 * 4136);
-
 struct BadgeView {
     Word owner, revision, read;
     Word serial, accepted, slot, count;
@@ -58,12 +19,9 @@ struct BadgeView {
     unsigned editor, background;
     BadgeEntry entries[4096];
     PreviewMetrics preview;
-    CommunityView community;
-    LibraryView library;
-    PluginFeed feed;
 };
 
-static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56 + sizeof(CommunityView) + sizeof(LibraryView) + sizeof(PluginFeed));
+static_assert(sizeof(BadgeView) == 80 + 24 * 4096 + 56);
 // Version states are written by UpdateMonitor.cs. Both newer states open the same fixed page.
 enum class UpdateState : Word { Checking, Current, Available, Unavailable, CompatibilityUnknown };
 static bool canOpenDownload(UpdateState state) {
@@ -84,8 +42,6 @@ struct BadgeState {
     Word listener[4];
     Word handler;
     Word lastTry;
-    long sending;
-    Word pluginMethods[6];
 };
 
 static_assert(sizeof(BadgeState) <= 4096 - 3120);
@@ -144,10 +100,6 @@ static bool connectView(void* kernel, unsigned pid) {
     wchar_t name[48] = L"Local\\CordPlus.Badges.";
     Badges.view = static_cast<BadgeView*>(sharedView(kernel, pid, name, sizeof(BadgeView)));
     if (!Badges.view) return false;
-#ifdef CP_101989
-    // -1 means Phoenix cannot provide the link API on this build.
-    if (UnavailablePlugin & 0x80) Badges.view->community.ready = ~0u;
-#endif
     using Load = void* (*)(const wchar_t*, void*, unsigned);
     auto load = api<Load>(kernel, "LoadLibraryExW");
     auto bcrypt = load ? load(L"bcrypt.dll", nullptr, 0x800) : nullptr; // system32 only
@@ -236,7 +188,7 @@ static bool matchesBadge(volatile BadgeView* v, Word id, Word slot, Word count, 
     return false;
 }
 
-static bool showBadge(Word id) {
+__declspec(noinline) static bool showBadge(Word id) {
     auto v = Badges.view;
     if (!v || !Badges.share || !Badges.show || !Badges.owner || !Badges.hash || id == Badges.owner ||
         !visiblePresence(id))

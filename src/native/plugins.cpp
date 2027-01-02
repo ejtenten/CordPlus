@@ -9,7 +9,6 @@
 #include "settings/sidebar.hpp"
 #include "runtime/optional_plugins.hpp"
 #include "badges/rows.hpp"
-#include "runtime/community.hpp"
 #include "settings/footer.hpp"
 #include "runtime/preferences.hpp"
 #include "settings/commands.hpp"
@@ -17,7 +16,6 @@
 #include "settings/icons.hpp"
 #include "settings/general.hpp"
 #include "settings/grid.hpp"
-#include "runtime/outgoing.hpp"
 
 static void render(Any* out, Context* ctx, bool settings, void* window) {
     BootPlugins();
@@ -46,31 +44,20 @@ static void render(Any* out, Context* ctx, bool settings, void* window) {
     bool favorites = false;
     for (unsigned i = 0; i < CP_COUNT; ++i)
         favorites |= Plugins.favorite[i];
+    if (favorites) pluginSection(&parent, ctx, query, true);
+    pluginSection(&parent, ctx, query, false);
 #else
     (void)window;
+    (void)ctx;
     Query query = {};
-    bool favorites = false;
+    sectionText(&parent, "CordPlus Plugins");
+    sectionText(&parent, "No plugins found", true);
 #endif
-    // Take one snapshot so a star change cannot duplicate a tile between sections.
-    Word custom[4] = {}, starred[4] = {};
-    if (Badges.view) {
-        auto& state = Badges.view->community;
-        // The click notifies GPUI before the helper saves the star. Use its
-        // target until the helper acknowledges success or rolls back a failed save.
-        unsigned command = state.command;
-        unsigned pendingAction = command != state.handled ? (command & 16383) : 0;
-        for (unsigned i = 0; i < 256; ++i) {
-            unsigned flags = state.cards[i].flags;
-            if (!(flags & 1)) continue;
-            bool selected = pendingAction == communityStar + i ? (command & 16384) != 0 : (flags & 4) != 0;
-            (selected ? starred : custom)[i / 64] |= Word(1) << (i % 64);
-            favorites |= selected;
-        }
-    }
-    if (favorites) pluginSection(&parent, ctx, query, true, starred);
-    pluginSection(&parent, ctx, query, false, 0);
-    communitySection(&parent, ctx, query, custom);
-    librarySection(&parent, ctx, query);
+    sectionText(&parent, "Custom Plugins");
+    if (query.size)
+        sectionText(&parent, "No plugins found", true);
+    else
+        sectionText(&parent, "Coming soon! ;p", true);
     IntoAny(out, &parent);
 }
 

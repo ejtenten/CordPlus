@@ -10,13 +10,12 @@
 
 <p align="center">
   <a href="https://cord.plus/">Website</a> ·
-  <a href="#custom-plugins">Custom plugins</a> ·
   <a href="#build">Build from source</a> ·
   <a href="LICENSE">License</a>
 </p>
 
 <p align="center">
-  <code>v0.7.3</code> <code>Windows x64</code> <code>C++ / C# / JavaScript</code>
+  <code>v0.6.7</code> <code>Windows x64</code> <code>C++ / C#</code>
 </p>
 
 <p align="center">
@@ -24,7 +23,7 @@
 </p>
 
 <details>
-<summary>More screenshots - Discord chat and installer</summary>
+<summary>More screenshots</summary>
 
 <p align="center">
   <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="48%" alt="Discord chat with a custom background, edit history and device indicators"></a>
@@ -40,10 +39,16 @@ The installer checks compatibility, backs up `Discord.exe`, and installs a modif
 
 - **System** - Windows x64, .NET Framework 4.8, PowerShell, and Python 3.11+.
 - **Tools** - Visual Studio Build Tools with MSVC x64 and the Windows SDK with `fxc.exe`.
-- **Inputs** - Each run creates `.work/` if needed and saves missing originals from the local Discord installation, preferring the CordPlus backup. Run `python tools/profiles.py --list` to see supported builds. You can also supply `.work/phoenix-2.0.<build>.original` manually.
+- **Inputs** - Install a supported Windows x64 Discord Phoenix version or provide its original executable in `.work/phoenix-2.0.<build>.original`. Run `python tools/profiles.py --list` for supported filenames.
+
+Run `.\build.ps1` from the project root. Each run creates `.work/` if needed and caches missing originals from the local Discord installation. It prefers `Discord.exe.cordplus-original` when present. New Discord versions still require a matching source profile before they can be built.
+
+All builds use the versioned filename `CordPlus-0_6_7.exe` next to the script. You only need the original for your supported Phoenix version. Without a release key the script creates a temporary signing key in memory, embeds its public part in the installer and verifies the result. This checks package integrity and does not authenticate the official publisher. You can skip the release setup below. Local builds leave Discord and `src/releases.txt` unchanged.
+
+If you have the release key but only some supported originals, the script signs the local installer with that key.
 
 <details>
-<summary>Full build - create your own signing key</summary>
+<summary>Optional signed release - create your own signing key</summary>
 
 Use a separate checkout and a Windows account without an existing CordPlus signing key. Run these commands once in PowerShell.
 
@@ -57,25 +62,7 @@ Your public key goes in `src/ReleaseKey.txt`. Keep the private key in `%LOCALAPP
 
 </details>
 
-From the project root, run the build in PowerShell.
-
-```powershell
-.\build.ps1
-```
-
-With some supported originals missing, the build creates an unsigned `build\CordPlus-local.exe` for the available profiles only. With all originals present, it requires a signing key and creates `CordPlus-0_7_3.exe` next to the script. Neither mode changes your Discord installation.
-
-## Custom plugins
-
-Build a plugin in one JavaScript file. Follow the [Click Counter tutorial](https://cord.plus/plugins/api/) and compare your code with the [complete example](examples/ClickCounter.plugin.js). See the [author guide](community-plugins/README.md) for permissions, events and catalog submissions.
-
-Open **Plugins → Community Plugins** to browse the library. Use **Custom Plugins → + Add Plugin** for a local `.plugin.js` file or a direct HTTPS link. Review the code, requested permissions and any external domains before installing. Use the gear to customize a plugin or transfer its settings as JSON.
-
-<<<<<<< HEAD
-The development client supports up to 256 installed plugins and 32 active at once. Each runs in a separate Windows AppContainer. Plugins can build interactive panels, register local commands and shortcuts, respond to visible Discord activity and request data from approved HTTPS hosts. Some events depend on the accessibility controls exposed by Phoenix.
-=======
-Plugin authors only need to edit their <code>.plugin.js</code> file. GitHub Actions automatically updates <code>catalog.json</code> on <code>main</code>.
->>>>>>> 481b5c11f9c0746835dfaaef65729354ff7431e8
+With all active originals and a matching signing key, the same command creates `CordPlus-0_6_7.exe` next to the script and records new installed image hashes in `src/releases.txt`.
 
 ---
 
